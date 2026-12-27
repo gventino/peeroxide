@@ -38,6 +38,8 @@ Design documents: [functional requirements](docs/functional-requirements.md) · 
    - Starting Peeroxide again brings back the copy that is already running, instead of opening a second one.
    - To make closing quit instead, turn off **Settings → Keep running in the tray when closed**.
 
+The version is at the bottom of the left column; **What's new** next to it lists the changes in every version. It opens by itself once after an update.
+
 Your display name can be changed with **Edit** next to it (not while broadcasting). Name, quality preset, the audio choice, and volume/mute are remembered.
 
 **Settings** (the gear next to your name): six themes, Station (Peeroxide's own), Gruvbox, Kanagawa, Dracula, Catppuccin and Discord, each with a dark and a light side, following Windows or fixed; the debug figures over the video (off by default); the broadcast port; keeping Peeroxide in the tray when closed (Windows, on by default); and putting the mini player back in its corner.
@@ -234,6 +236,7 @@ Automated tests (199) cover:
 - saved contacts (merge, cap, corrupt files, ID-change detection), the sticky broadcast port, and audio settings defaults for older settings files;
 - the viewer state machine against the use-case diagram, the fullscreen rules (when to enter and leave, when the controls show), and the mini player's (when it shows, and where it opens: the corner, or where it was left if that's still on screen);
 - the tray: the menu in each state, volume levels, cleaned names, when closing hides or quits, the red dot, a second copy opening the running one, and messages from other programs picking nothing; and video paused in the tray (nothing decoded, resuming at a keyframe it asks for);
+- the changelog: the whole file is understood and starts with the current version, and when it opens by itself (once per version, skipped versions together, never on a new install);
 - the command-line options: clap's own consistency check, contradictory options refused, and the update settings' defaults;
 - H.264 round trips, canvas letterboxing, and the Internet preset holding its budget on scrolling text without dropping frames;
 - H.265 decoding of a 24 KB fixture made by the AMD encoder: each access unit gives its picture at once, with good quality; joining at a later keyframe; garbage input survived; the viewer switching decoders when the codec changes;
@@ -302,7 +305,7 @@ Developer tools: `cargo run --release -p peeroxide-capture --example probe` (lis
 In the platform's application-data directory; on Windows, `%APPDATA%\Peeroxide\data`. `--profile x` uses `profiles\x` inside it. The path is printed on startup (`starting … dir=…`). Data from versions up to 0.2, when the app was called "P2P Screen Share", is moved there on first run.
 
 - `identity.cert.der`, `identity.key.der`: this peer's identity. Deleting them creates a new ID.
-- `settings.toml`: display name, quality preset, broadcast port, whether to share audio, which apps are muted in a shared monitor's sound, volume/mute, where the mini player was left, `tray` (whether closing the window keeps Peeroxide in the tray; `true` unless set to `false`), the theme (`palette`: station, gruvbox, kanagawa, dracula, catppuccin or discord; `theme`: system, dark or light), and `show_stats`, the debug figures (codec, fps, bitrate, decode and encode times, audio buffer) over a watched stream and under the live line, off by default. The gear next to your name opens Settings, which changes the theme, the debug figures, the broadcast port, the tray and the mini player's place without editing the file.
+- `settings.toml`: display name, quality preset, broadcast port, whether to share audio, which apps are muted in a shared monitor's sound, volume/mute, where the mini player was left, `tray` (whether closing the window keeps Peeroxide in the tray; `true` unless set to `false`), `seen_version` (the last version whose changes were shown), the theme (`palette`: station, gruvbox, kanagawa, dracula, catppuccin or discord; `theme`: system, dark or light), and `show_stats`, the debug figures (codec, fps, bitrate, decode and encode times, audio buffer) over a watched stream and under the live line, off by default. The gear next to your name opens Settings, which changes the theme, the debug figures, the broadcast port, the tray and the mini player's place without editing the file.
 - `contacts.toml`: saved broadcasters (ID, name, last working addresses).
 - `logs/session.log.YYYY-MM-DD`: session log, including update checks and installs.
 

@@ -61,6 +61,7 @@ Each broadcaster streams independently to whichever viewers are currently connec
 | FR-22 | System Tray | On Windows, closing the main window shall keep the application running in the notification area ("tray") instead of ending it. The tray icon opens the application, and its menu offers what applies at that moment: while broadcasting, the number of viewers, muting applications in the shared audio, and stopping the broadcast; while watching, the stream's volume and stopping it; and always, opening and quitting. The user can turn this off, and then closing the window ends the application. | Medium |
 | FR-23 | Background Listening | Closing the main window while watching shall keep the stream's audio playing, without a mini player. Opening the application again shows the stream again. | Medium |
 | FR-24 | Single Running Copy | Starting the application while it is already running with the same profile shall bring the running copy to the front instead of starting another one. | Medium |
+| FR-25 | What's New | The first time a new version is opened, the application shall show what changed since the version used before. The changes in every version shall be available at any time from the main window. | Low |
 
 ## Traceability Notes
 
@@ -74,4 +75,5 @@ Each broadcaster streams independently to whichever viewers are currently connec
 - FR-21 complements FR-18: fullscreen gives the stream the whole screen, the mini player keeps it in a corner while the viewer does something else. It relies on the operating system reporting a minimized window, which Wayland doesn't.
 - FR-22 to FR-24 go together. Minimizing still leaves the application in the taskbar (with the mini player while watching); only closing sends it to the tray. Once closing no longer ends the application, people start it again to get it back, which is why FR-24 exists. A start that asks for something specific (`--broadcast`, `--watch`, `--connect`) still opens its own copy. All three are Windows-only for now; elsewhere, closing the window ends the application.
 - FR-22 and AC-15: closing the window no longer stops a broadcast, so the application has to make it obvious that it is still sharing.
+- FR-25 complements FR-17: updates install themselves, so without it people never learn what changed. The text ships inside the application (`CHANGELOG.md`), so it is signed with it (AC-12), works offline, and adds no network access (AC-13).
 - Current status of FR-14: audio capture exists for Windows (10 2004+ and 11) only. macOS and Linux broadcasters can't share audio yet (planned for 0.8, see the roadmap), but viewers on any platform can play audio from a Windows broadcaster, which keeps FR-13 intact.
