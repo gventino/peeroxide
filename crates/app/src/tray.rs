@@ -25,10 +25,15 @@ const APPS_WITHIN: Duration = Duration::from_millis(300);
 pub enum Action {
     Open,
     StopBroadcast,
-    MuteApp { key: String, muted: bool },
+    MuteApp {
+        key: String,
+        muted: bool,
+    },
     Volume(u8),
     Muted(bool),
     StopWatching,
+    /// Install the new version, or restart into it.
+    Update,
     Quit,
 }
 
@@ -56,6 +61,8 @@ pub struct Status {
     pub muted: bool,
     /// Remembered mute choices, by executable name.
     pub audio_apps: BTreeMap<String, bool>,
+    /// What the update button says, and whether it can be clicked.
+    pub update: Option<(String, bool)>,
 }
 
 /// What closing the main window does.
@@ -186,6 +193,11 @@ pub fn menu(status: &Status, apps: &[AudioApp], muted: &MutedApps) -> Vec<Item<A
         }
         items.push(Item::action("Stop watching", Action::StopWatching));
         items.push(Item::Separator);
+    }
+    match &status.update {
+        Some((text, true)) => items.push(Item::action(text, Action::Update)),
+        Some((text, false)) => items.push(Item::Label(text.clone())),
+        None => {}
     }
     items.push(Item::action("Quit Peeroxide", Action::Quit));
     items
@@ -353,6 +365,19 @@ mod tests {
     fn with_nothing_running_it_only_opens_and_quits() {
         let items = menu(&Status::default(), &[], &MutedApps::default());
         assert_eq!(texts(&items), ["Open Peeroxide", "-", "Quit Peeroxide"]);
+    }
+
+    #[test]
+    fn an_update_is_offered_above_quit() {
+        let with = |clickable| {
+            let status = Status {
+                update: Some(("Update to 0.7.0".into(), clickable)),
+                ..Default::default()
+            };
+            texts(&menu(&status, &[], &MutedApps::default()))
+        };
+        assert_eq!(with(true)[2..], ["Update to 0.7.0", "Quit Peeroxide"]);
+        assert_eq!(with(false)[2..], ["(Update to 0.7.0)", "Quit Peeroxide"]);
     }
 
     #[test]

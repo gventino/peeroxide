@@ -65,6 +65,7 @@ pub enum UpdateError {
     Cancelled,
 }
 
+#[derive(Clone)]
 pub struct Config {
     /// GitHub's "list releases" endpoint (or a local test server).
     pub api_url: String,
@@ -111,6 +112,18 @@ fn temp_path(exe: &Path, suffix: &str) -> PathBuf {
     exe.with_file_name(format!("peeroxide.update.{suffix}"))
 }
 
+/// Looks for a newer release without downloading or writing anything. Blocking, for up to
+/// [`CHECK_TIMEOUT`].
+pub fn check(cfg: &Config) -> Result<Option<Release>, UpdateError> {
+    let user_agent = format!("Peeroxide/{}", cfg.current);
+    let list = parse_releases(&github::fetch(&cfg.api_url, &user_agent)?)?;
+    let release = select_update(&list, &cfg.current, &cfg.platform);
+    if let Some(release) = &release {
+        tracing::info!(version = %release.version, tag = %release.tag, "update available");
+    }
+    Ok(release)
+}
+
 /// Checks for a newer release and installs it over the running executable. Blocking; call it on
 /// a background thread. Setting `cancel` stops it as soon as possible with [`Outcome::Skipped`].
 pub fn run(cfg: &Config, cancel: &AtomicBool, on_step: impl FnMut(Step)) -> Outcome {
@@ -132,22 +145,15 @@ pub(crate) fn run_with(
         return Outcome::Busy;
     };
     on_step(Step::Checking);
-    let user_agent = format!("Peeroxide/{}", cfg.current);
-    let releases = match github::fetch(&cfg.api_url, &user_agent) {
-        Ok(json) => json,
-        Err(e) => return Outcome::CheckFailed(e),
-    };
+    let found = check(cfg);
     if cancel.load(Ordering::Relaxed) {
         return Outcome::Skipped;
     }
-    let release = match parse_releases(&releases) {
-        Ok(list) => match select_update(&list, &cfg.current, &cfg.platform) {
-            Some(r) => r,
-            None => return Outcome::UpToDate,
-        },
+    let release = match found {
+        Ok(Some(release)) => release,
+        Ok(None) => return Outcome::UpToDate,
         Err(e) => return Outcome::CheckFailed(e),
     };
-    tracing::info!(version = %release.version, tag = %release.tag, "update available");
 
     let zip = temp_path(&cfg.exe, "zip");
     let exe = temp_path(&cfg.exe, "exe");

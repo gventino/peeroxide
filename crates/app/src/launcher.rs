@@ -3,7 +3,7 @@
 //! never interrupts a session.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, ProgressBar, RichText};
 use peeroxide_net::Identity;
-use peeroxide_update::{Config, Outcome, Step, UpdateError, Version};
+use peeroxide_update::{Config, Outcome, Step, Version};
 
 use crate::Args;
 use crate::settings::Settings;
 use crate::ui::{App, UpdateNote};
+use crate::updates::{self, Restart, Updates};
 
 /// Everything the main UI needs, held until the update phase is over.
 pub struct Start {
@@ -26,6 +27,7 @@ pub struct Start {
     pub dir: PathBuf,
     /// Peeroxide never ran with this data before.
     pub new_install: bool,
+    pub restart: Restart,
 }
 
 /// A slow check can be skipped after this long.
@@ -42,7 +44,7 @@ struct Updating {
     cancel: Arc<AtomicBool>,
     step: Step,
     started: Instant,
-    exe: PathBuf,
+    cfg: Config,
     start: Start,
 }
 
@@ -61,13 +63,15 @@ pub struct Launcher {
 impl Launcher {
     pub fn new(start: Start, ctx: egui::Context) -> anyhow::Result<Self> {
         crate::theme::install_fonts(&ctx);
-        let Some(cfg) = update_config(&start.args) else {
+        let cfg = update_config(&start.args);
+        // Just updated: that was the check. The next one is in 12 hours.
+        let Some(cfg) = cfg.clone().filter(|_| start.args.just_updated.is_none()) else {
             let note = start.args.just_updated.as_ref().map(|v| UpdateNote {
                 text: format!("Updated to {v}"),
                 link: None,
                 warn: false,
             });
-            let mut app = new_app(start, &ctx)?;
+            let mut app = new_app(start, cfg.map(|cfg| (cfg, true)), &ctx)?;
             if let Some(note) = note {
                 app.set_update_note(note);
             }
@@ -79,10 +83,10 @@ impl Launcher {
         tracing::info!(current = %cfg.current, url = %cfg.api_url, "checking for updates");
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let exe = cfg.exe.clone();
         std::thread::Builder::new().name("updater".into()).spawn({
             let ctx = ctx.clone();
             let cancel = cancel.clone();
+            let cfg = cfg.clone();
             move || {
                 let outcome = peeroxide_update::run(&cfg, &cancel, |step| {
                     let _ = tx.send(Msg::Step(step));
@@ -98,7 +102,7 @@ impl Launcher {
                 cancel,
                 step: Step::Checking,
                 started: Instant::now(),
-                exe,
+                cfg,
                 start,
             })),
             ctx,
@@ -126,11 +130,16 @@ impl Launcher {
         let Phase::Updating(u) = std::mem::replace(&mut self.phase, Phase::Restarting) else {
             return;
         };
-        let Updating { exe, start, .. } = *u;
+        let Updating { cfg, start, .. } = *u;
+        let checked = !matches!(
+            outcome,
+            Outcome::CheckFailed(_) | Outcome::Skipped | Outcome::Busy
+        );
+        let mut later = Some((cfg.clone(), checked));
         let note = match outcome {
             Outcome::Installed(release) => {
                 let args = relaunch_args(std::env::args_os().skip(1), &release.version);
-                match peeroxide_update::relaunch(&exe, &args) {
+                match peeroxide_update::relaunch(&cfg.exe, &args) {
                     Ok(()) => {
                         tracing::info!(version = %release.version, "restarting into the update");
                         self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -138,6 +147,8 @@ impl Launcher {
                     }
                     Err(e) => {
                         tracing::warn!("could not restart after updating: {e}");
+                        // Nothing to look for: it's installed.
+                        later = None;
                         Some(UpdateNote {
                             text: format!(
                                 "Updated to {}: restart Peeroxide to use it",
@@ -162,9 +173,11 @@ impl Launcher {
                     warn: false,
                 })
             }
-            Outcome::NotInstalled { release, error } => Some(not_installed_note(&release, &error)),
+            Outcome::NotInstalled { release, error } => {
+                Some(updates::not_installed(&release, &error).into())
+            }
         };
-        self.open_main(start, note);
+        self.open_main(start, later, note);
     }
 
     /// Skip: open the app now; the updater stops on its own and its result is ignored.
@@ -174,11 +187,16 @@ impl Launcher {
         };
         u.cancel.store(true, Ordering::Relaxed);
         tracing::info!("update skipped");
-        self.open_main(u.start, None);
+        self.open_main(u.start, Some((u.cfg, false)), None);
     }
 
-    fn open_main(&mut self, start: Start, note: Option<UpdateNote>) {
-        self.phase = match new_app(start, &self.ctx) {
+    fn open_main(
+        &mut self,
+        start: Start,
+        updates: Option<(Config, bool)>,
+        note: Option<UpdateNote>,
+    ) {
+        self.phase = match new_app(start, updates, &self.ctx) {
             Ok(mut app) => {
                 if let Some(note) = note {
                     app.set_update_note(note);
@@ -193,34 +211,38 @@ impl Launcher {
     }
 }
 
-/// What to tell the user when a newer version exists but wasn't installed. The details are in
-/// the log.
-fn not_installed_note(release: &peeroxide_update::Release, error: &UpdateError) -> UpdateNote {
-    let version = &release.version;
-    match error {
-        // Something is wrong with the published update itself: don't send people to download it.
-        UpdateError::Verification(_) => UpdateNote {
-            text: format!(
-                "The update to {version} was rejected because its signature is invalid. Keep                  using this version and tell whoever publishes Peeroxide."
-            ),
-            link: None,
+impl From<updates::Note> for UpdateNote {
+    fn from(note: updates::Note) -> Self {
+        Self {
+            text: note.text,
+            link: note.link,
             warn: true,
-        },
-        UpdateError::NotWritable(_) => UpdateNote {
-            text: format!("Version {version} is available, but this folder can't be updated."),
-            link: Some(release.page_url.clone()),
-            warn: true,
-        },
-        _ => UpdateNote {
-            text: format!("Version {version} is available but couldn't be installed."),
-            link: Some(release.page_url.clone()),
-            warn: true,
-        },
+        }
     }
 }
 
-fn new_app(start: Start, ctx: &egui::Context) -> anyhow::Result<App> {
-    App::new(
+/// Starts the version that was installed while running. Whatever the command line asked to
+/// broadcast or watch isn't started again: it may have been stopped since.
+pub fn relaunch_after_update(exe: &Path, version: &Version) {
+    let args = without_sessions(relaunch_args(std::env::args_os().skip(1), version));
+    match peeroxide_update::relaunch(exe, &args) {
+        Ok(()) => tracing::info!(%version, "restarting into the update"),
+        Err(e) => tracing::error!("could not restart after updating: {e}"),
+    }
+}
+
+/// `updates` is what to look for updates with while running, and whether the check at start got
+/// an answer.
+fn new_app(
+    start: Start,
+    updates: Option<(Config, bool)>,
+    ctx: &egui::Context,
+) -> anyhow::Result<App> {
+    let every = start
+        .args
+        .update_every
+        .map_or(updates::CHECK_EVERY, |s| Duration::from_secs(s.max(1)));
+    let mut app = App::new(
         start.args,
         start.identity,
         start.display_name,
@@ -228,16 +250,23 @@ fn new_app(start: Start, ctx: &egui::Context) -> anyhow::Result<App> {
         start.dir,
         start.new_install,
         ctx.clone(),
-    )
+    )?;
+    if let Some((cfg, checked)) = updates {
+        match Updates::start(cfg, checked, every, start.restart, ctx.clone()) {
+            Ok(updates) => app.set_updates(updates),
+            Err(e) => tracing::warn!("no update checks while running: {e}"),
+        }
+    }
+    Ok(app)
 }
 
-/// `None` when the app shouldn't update itself this time.
+/// `None` when the app shouldn't update itself.
 fn update_config(args: &Args) -> Option<Config> {
     // Development builds (`cargo run`) never replace themselves.
     if cfg!(debug_assertions) {
         return None;
     }
-    if args.no_update || args.just_updated.is_some() {
+    if args.no_update {
         return None;
     }
     let platform = peeroxide_update::PLATFORM?;
@@ -276,6 +305,25 @@ fn relaunch_args(original: impl Iterator<Item = OsString>, version: &Version) ->
     args.push(JUST_UPDATED.into());
     args.push(version.to_string().into());
     args
+}
+
+/// `args` without the options that start a broadcast or watch someone.
+fn without_sessions(args: Vec<OsString>) -> Vec<OsString> {
+    let mut kept = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let text = arg.to_string_lossy();
+        if ["--broadcast", "--watch", "--connect"].contains(&&*text) {
+            args.next();
+        } else if text != "--share-audio"
+            && !["--broadcast=", "--watch=", "--connect="]
+                .iter()
+                .any(|option| text.starts_with(option))
+        {
+            kept.push(arg);
+        }
+    }
+    kept
 }
 
 impl eframe::App for Launcher {
@@ -431,39 +479,21 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_signature_never_links_to_the_download() {
-        let release = peeroxide_update::Release {
-            version: Version::new(0, 5, 0),
-            tag: "v0.5.0".into(),
-            page_url: "https://example.com/v0.5.0".into(),
-            package: peeroxide_update::Asset {
-                name: "p.zip".into(),
-                size: 1,
-                url: "https://example.com/p.zip".into(),
-            },
-            signature: peeroxide_update::Asset {
-                name: "p.zip.minisig".into(),
-                size: 1,
-                url: "https://example.com/p.zip.minisig".into(),
-            },
-        };
-        let bad = not_installed_note(&release, &UpdateError::Verification("x".into()));
-        assert!(bad.link.is_none());
-        assert!(bad.text.contains("rejected"));
-        let read_only = not_installed_note(&release, &UpdateError::NotWritable("x".into()));
+    fn restarting_from_the_app_starts_no_session() {
         assert_eq!(
-            read_only.link.as_deref(),
-            Some("https://example.com/v0.5.0")
+            without_sessions(args(&[
+                "--profile",
+                "a",
+                "--broadcast",
+                "test",
+                "--share-audio",
+                "--watch=ana",
+                "--connect",
+                "1.2.3.4:5#ab",
+                "--just-updated",
+                "0.5.0"
+            ])),
+            args(&["--profile", "a", "--just-updated", "0.5.0"])
         );
-    }
-
-    #[test]
-    fn the_hidden_flag_parses() {
-        use clap::Parser;
-        let a =
-            Args::try_parse_from(["peeroxide", "--no-update", "--just-updated", "0.5.0"]).unwrap();
-        assert!(a.no_update);
-        assert_eq!(a.just_updated.as_deref(), Some("0.5.0"));
-        assert!(update_config(&a).is_none());
     }
 }

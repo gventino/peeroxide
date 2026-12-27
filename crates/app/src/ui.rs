@@ -28,6 +28,7 @@ use crate::settings::{Palette, Settings, ThemeChoice};
 use crate::theme::{self, Station};
 use crate::thumbs::Thumbnails;
 use crate::tray::{self, AppTray, Close};
+use crate::updates::{self, State as UpdateState, Updates};
 use crate::video::VideoView;
 use crate::viewer_state::{PeerRef, ViewerInput, ViewerState};
 
@@ -78,6 +79,7 @@ pub struct App {
     autostart: bool,
     autowatch: Option<String>,
     update_note: Option<UpdateNote>,
+    updates: Option<Updates>,
     /// Asked for this frame by a button or a double-click; applied at the end of the frame.
     fullscreen_toggle: bool,
     fullscreen_exit: bool,
@@ -157,6 +159,7 @@ impl App {
             autostart: false,
             autowatch: args.watch.as_ref().map(|w| w.to_lowercase()),
             update_note: None,
+            updates: None,
             fullscreen_toggle: false,
             fullscreen_exit: false,
             fullscreen_since: None,
@@ -197,6 +200,74 @@ impl App {
 
     pub fn set_update_note(&mut self, note: UpdateNote) {
         self.update_note = Some(note);
+    }
+
+    pub fn set_updates(&mut self, updates: Updates) {
+        self.updates = Some(updates);
+    }
+
+    /// Follows an update being looked for or installed. Runs in `logic`, for the tray's sake.
+    fn poll_updates(&mut self, ctx: &egui::Context) {
+        let Some(outcome) = self.updates.as_mut().and_then(Updates::poll) else {
+            return;
+        };
+        if let Some(note) = updates::failure(&outcome) {
+            self.notify_in_tray(&note.text);
+            self.set_update_note(note.into());
+        }
+        if let peeroxide_update::Outcome::Installed(release) = outcome {
+            if self.ctrl.broadcast.is_some() || self.ctrl.watching.is_some() {
+                self.notify_in_tray(&format!(
+                    "Peeroxide {} is ready. Restart it from this icon's menu when you're done.",
+                    release.version
+                ));
+            } else {
+                self.restart_to_update(ctx);
+            }
+        }
+    }
+
+    /// The update button, in the window or in the tray.
+    fn update_clicked(&mut self, ctx: &egui::Context) {
+        let Some(updates) = &mut self.updates else {
+            return;
+        };
+        if matches!(updates.state(), UpdateState::Ready(_)) {
+            self.restart_to_update(ctx);
+        } else {
+            updates.install();
+            self.update_note = None;
+        }
+    }
+
+    fn restart_to_update(&mut self, ctx: &egui::Context) {
+        if let Some(updates) = &self.updates {
+            updates.restart();
+            self.quit(ctx);
+        }
+    }
+
+    fn quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+        // The close is noticed in the next pass.
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+
+    fn update_button_ui(&mut self, ui: &mut egui::Ui) {
+        let Some((text, clickable)) = self.updates.as_ref().and_then(|u| u.state().button()) else {
+            return;
+        };
+        let station = station_of(ui);
+        ui.add_space(10.0);
+        let button = ui
+            .add_enabled_ui(clickable, |ui| {
+                station_button(ui, &station, &text, false, 30.0, 14.0)
+            })
+            .inner;
+        if button.clicked() {
+            self.update_clicked(ui.ctx());
+        }
     }
 
     fn update_note_ui(&mut self, ui: &mut egui::Ui) {
@@ -526,6 +597,7 @@ impl App {
             volume: self.settings.volume.unwrap_or(100).min(100),
             muted: self.settings.muted,
             audio_apps: self.settings.audio_apps.clone(),
+            update: self.updates.as_ref().and_then(|u| u.state().button()),
         }
     }
 
@@ -569,12 +641,8 @@ impl App {
             }
             tray::Action::Muted(muted) => self.set_muted(muted),
             tray::Action::StopWatching => self.apply(ViewerInput::StopWatching),
-            tray::Action::Quit => {
-                self.quitting = true;
-                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
-                // The close is noticed in the next pass.
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
-            }
+            tray::Action::Update => self.update_clicked(ctx),
+            tray::Action::Quit => self.quit(ctx),
         }
     }
 
@@ -640,6 +708,7 @@ impl App {
 
     fn station_column(&mut self, ui: &mut egui::Ui) {
         self.identity_ui(ui);
+        self.update_button_ui(ui);
         ui.add_space(14.0);
         let live = self.ctrl.broadcast.is_some();
         if live {
@@ -2005,6 +2074,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.thumbs.poll();
         self.handle_events();
+        self.poll_updates(ctx);
         self.update_tray(ctx);
         let minimized = ctx.input(|i| i.viewport().minimized) == Some(true);
         let streaming = matches!(self.viewer, ViewerState::Streaming { .. });
