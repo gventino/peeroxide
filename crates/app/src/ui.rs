@@ -1251,11 +1251,14 @@ impl App {
             self.apply_volume();
             self.save_settings();
         }
-        if !boost {
-            return;
-        }
+        // Stays when off, or the checkbox would move from under the pointer.
         ui.horizontal(|ui| {
+            if !boost {
+                ui.disable();
+            }
             ui.label(RichText::new("Up to").color(station.body));
+            // As dark as the port field, or it looks like plain text here.
+            ui.visuals_mut().widgets.inactive.weak_bg_fill = ui.visuals().extreme_bg_color;
             let mut limit = self.settings.max_volume();
             let field = ui
                 .add(percent_field(&mut limit, 100..=u16::MAX))
@@ -1831,9 +1834,8 @@ impl App {
                 });
                 ui.add_space(8.0);
                 // Its own position for each list, so the full one starts at the top.
-                egui::ScrollArea::vertical()
+                modal_scroll(area.height() - 220.0)
                     .id_salt(news.all)
-                    .max_height((area.height() - 220.0).max(120.0))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         for (i, release) in news.releases.iter().enumerate() {
@@ -1907,105 +1909,106 @@ impl App {
                     });
                 });
                 ui.add_space(8.0);
-                section_label(ui, &station, "Theme");
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(12.0, 12.0);
-                    for palette in Palette::ALL {
-                        self.palette_card(ui, &station, palette);
-                    }
-                });
-                ui.add_space(12.0);
-                section_label(ui, &station, "Appearance");
-                ui.horizontal(|ui| {
-                    for choice in ThemeChoice::ALL {
-                        let selected = self.settings.theme == choice;
-                        let hover = match choice {
-                            ThemeChoice::System => "Follows Windows",
-                            ThemeChoice::Dark => "Always the dark side",
-                            ThemeChoice::Light => "Always the light side",
-                        };
-                        if station_button(ui, &station, choice.label(), selected, 30.0, 14.0)
-                            .on_hover_text(hover)
-                            .clicked()
-                            && !selected
-                        {
-                            self.settings.theme = choice;
-                            self.save_settings();
+                modal_scroll(ctx.content_rect().height() - 140.0).show(ui, |ui| {
+                    section_label(ui, &station, "Theme");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(12.0, 12.0);
+                        for palette in Palette::ALL {
+                            self.palette_card(ui, &station, palette);
                         }
-                    }
-                });
-                ui.add_space(12.0);
-                section_label(ui, &station, "Stream");
-                let mut show = self.settings.show_stats;
-                if ui
-                    .checkbox(
-                        &mut show,
-                        RichText::new("Show debug figures").color(station.body),
-                    )
-                    .on_hover_text(
-                        "Codec, frame rate, bitrate and timings over a watched stream and \
-                         under the live line",
-                    )
-                    .changed()
-                {
-                    self.settings.show_stats = show;
-                    self.save_settings();
-                }
-                ui.add_space(12.0);
-                section_label(ui, &station, "Sound");
-                self.volume_limit_ui(ui, &station);
-                ui.add_space(12.0);
-                section_label(ui, &station, "Network");
-                let live = self.ctrl.broadcast.is_some();
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Broadcast port").color(station.body));
-                    let field = ui
-                        .add_enabled(
-                            !live,
-                            egui::TextEdit::singleline(&mut self.port_input)
-                                .desired_width(72.0)
-                                .hint_text("any"),
+                    });
+                    ui.add_space(12.0);
+                    section_label(ui, &station, "Appearance");
+                    ui.horizontal(|ui| {
+                        for choice in ThemeChoice::ALL {
+                            let selected = self.settings.theme == choice;
+                            let hover = match choice {
+                                ThemeChoice::System => "Follows Windows",
+                                ThemeChoice::Dark => "Always the dark side",
+                                ThemeChoice::Light => "Always the light side",
+                            };
+                            if station_button(ui, &station, choice.label(), selected, 30.0, 14.0)
+                                .on_hover_text(hover)
+                                .clicked()
+                                && !selected
+                            {
+                                self.settings.theme = choice;
+                                self.save_settings();
+                            }
+                        }
+                    });
+                    ui.add_space(12.0);
+                    section_label(ui, &station, "Stream");
+                    let mut show = self.settings.show_stats;
+                    if ui
+                        .checkbox(
+                            &mut show,
+                            RichText::new("Show debug figures").color(station.body),
                         )
                         .on_hover_text(
-                            "Kept for every broadcast, so connect strings and saved contacts \
-                             stay valid. Empty picks a free port.",
+                            "Codec, frame rate, bitrate and timings over a watched stream and \
+                         under the live line",
                         )
-                        .on_disabled_hover_text("Stop broadcasting to change the port");
-                    match parse_port(&self.port_input) {
-                        Some(port) if field.changed() => {
-                            self.settings.broadcast_port = port;
-                            self.save_settings();
-                        }
-                        Some(_) => {}
-                        None => {
-                            ui.colored_label(ui.visuals().warn_fg_color, "Use 1 to 65535");
-                        }
+                        .changed()
+                    {
+                        self.settings.show_stats = show;
+                        self.save_settings();
                     }
-                });
-                let mut tailscale = !self.settings.skip_tailscale;
-                if ui
-                    .checkbox(
-                        &mut tailscale,
-                        RichText::new("Find broadcasters on Tailscale").color(station.body),
-                    )
-                    .on_hover_text(format!(
-                        "Multicast doesn't cross a tailnet, so the network list can't see who \
+                    ui.add_space(12.0);
+                    section_label(ui, &station, "Sound");
+                    self.volume_limit_ui(ui, &station);
+                    ui.add_space(12.0);
+                    section_label(ui, &station, "Network");
+                    let live = self.ctrl.broadcast.is_some();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Broadcast port").color(station.body));
+                        let field = ui
+                            .add_enabled(
+                                !live,
+                                egui::TextEdit::singleline(&mut self.port_input)
+                                    .desired_width(72.0)
+                                    .hint_text("any"),
+                            )
+                            .on_hover_text(
+                                "Kept for every broadcast, so connect strings and saved contacts \
+                             stay valid. Empty picks a free port.",
+                            )
+                            .on_disabled_hover_text("Stop broadcasting to change the port");
+                        match parse_port(&self.port_input) {
+                            Some(port) if field.changed() => {
+                                self.settings.broadcast_port = port;
+                                self.save_settings();
+                            }
+                            Some(_) => {}
+                            None => {
+                                ui.colored_label(ui.visuals().warn_fg_color, "Use 1 to 65535");
+                            }
+                        }
+                    });
+                    let mut tailscale = !self.settings.skip_tailscale;
+                    if ui
+                        .checkbox(
+                            &mut tailscale,
+                            RichText::new("Find broadcasters on Tailscale").color(station.body),
+                        )
+                        .on_hover_text(format!(
+                            "Multicast doesn't cross a tailnet, so the network list can't see who \
                          broadcasts there. Peeroxide asks the Tailscale app on this computer for \
                          the tailnet's devices (also with Headscale) and asks each one, on UDP \
                          port {LOOKUP_PORT}. Saved people are asked at their saved address \
                          either way."
-                    ))
-                    .changed()
-                {
-                    self.settings.skip_tailscale = !tailscale;
-                    self.save_settings();
-                    self.ctrl.set_tailscale(tailscale);
-                }
-                if cfg!(windows) {
-                    ui.add_space(12.0);
-                    section_label(ui, &station, "Window");
-                    let mut keep = self.settings.tray();
-                    if ui
+                        ))
+                        .changed()
+                    {
+                        self.settings.skip_tailscale = !tailscale;
+                        self.save_settings();
+                        self.ctrl.set_tailscale(tailscale);
+                    }
+                    if cfg!(windows) {
+                        ui.add_space(12.0);
+                        section_label(ui, &station, "Window");
+                        let mut keep = self.settings.tray();
+                        if ui
                         .checkbox(
                             &mut keep,
                             RichText::new("Keep running in the tray when closed")
@@ -2022,28 +2025,31 @@ impl App {
                         self.save_settings();
                         self.apply_tray_setting(ctx);
                     }
-                }
-                ui.add_space(12.0);
-                section_label(ui, &station, "Mini player");
-                let placed = self.settings.mini_player.is_some();
-                if ui
-                    .add_enabled(placed, egui::Button::new("Open it in the corner again"))
-                    .on_hover_text("Forgets where it was left; it opens in the corner next time")
-                    .on_disabled_hover_text("It already opens in the corner")
-                    .clicked()
-                {
-                    self.settings.mini_player = None;
-                    self.save_settings();
-                }
-                ui.add_space(16.0);
-                ui.label(
-                    RichText::new(format!(
-                        "Saved in {}",
-                        self.dir.join("settings.toml").display()
-                    ))
-                    .color(station.muted)
-                    .size(12.0),
-                );
+                    }
+                    ui.add_space(12.0);
+                    section_label(ui, &station, "Mini player");
+                    let placed = self.settings.mini_player.is_some();
+                    if ui
+                        .add_enabled(placed, egui::Button::new("Open it in the corner again"))
+                        .on_hover_text(
+                            "Forgets where it was left; it opens in the corner next time",
+                        )
+                        .on_disabled_hover_text("It already opens in the corner")
+                        .clicked()
+                    {
+                        self.settings.mini_player = None;
+                        self.save_settings();
+                    }
+                    ui.add_space(16.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Saved in {}",
+                            self.dir.join("settings.toml").display()
+                        ))
+                        .color(station.muted)
+                        .size(12.0),
+                    );
+                });
             });
         if close || response.should_close() {
             self.settings_open = false;
@@ -2319,6 +2325,15 @@ fn truncate(s: &str, max: usize) -> String {
 
 fn station_of(ui: &egui::Ui) -> Station {
     theme::station(ui.visuals().dark_mode)
+}
+
+/// Scrolls what doesn't fit in `height`. Both limits, because a modal opens 400 points high, and
+/// a scroll area on its own would settle for that.
+fn modal_scroll(height: f32) -> egui::ScrollArea {
+    let height = height.max(120.0);
+    egui::ScrollArea::vertical()
+        .max_height(height)
+        .min_scrolled_height(height)
 }
 
 /// A percentage to drag or type. Typing counts once it is finished: on the way to 1000 there is

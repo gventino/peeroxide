@@ -129,8 +129,11 @@ WATCHING
 - People who are broadcasting appear under "Broadcasting on this network".
   Click a name to watch; click another name to switch.
 - If they share sound, a speaker button (mute) and a volume slider appear
-  in the left column. They only change what you hear, and are remembered.
+  in the left column. They only change what you hear. The volume is
+  remembered for each person.
   Otherwise it says "The broadcaster isn't sharing audio".
+- Too quiet? The volume goes up to 150%. Settings -> "Sound" sets
+  another limit (click the number to type any), or turns it off.
 - Fullscreen: press F11, double-click the picture, or click the
   fullscreen button under it.
   Move the mouse to show the volume and an exit button; Esc leaves.
