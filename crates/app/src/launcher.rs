@@ -24,6 +24,8 @@ pub struct Start {
     pub display_name: String,
     pub settings: Settings,
     pub dir: PathBuf,
+    /// Peeroxide never ran with this data before.
+    pub new_install: bool,
 }
 
 /// A slow check can be skipped after this long.
@@ -224,6 +226,7 @@ fn new_app(start: Start, ctx: &egui::Context) -> anyhow::Result<App> {
         start.display_name,
         start.settings,
         start.dir,
+        start.new_install,
         ctx.clone(),
     )
 }

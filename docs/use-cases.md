@@ -352,3 +352,19 @@ stateDiagram-v2
 - **Exceptions:**
   - If the broadcaster isn't sharing audio, the session goes on in silence, and the menu has no volume entry.
   - If the stream ends, a notification says so (UC-06), and the reason is still in the window when it is opened.
+
+## UC-14 — See What Changed
+
+- **Actor:** Any user.
+- **Preconditions:** None.
+- **Main flow:**
+  1. Peeroxide opens in a version newer than the one used before, usually right after updating itself (UC-09).
+  2. A window over the main one lists what changed since that version, including versions that were skipped.
+  3. The user closes it. It doesn't open by itself again for this version.
+- **Alternate flow — look it up later:** the user clicks "What's new", next to the version number at the bottom of the left column. Every version is listed, newest first.
+- **Alternate flow — first install:** nothing opens by itself: nothing is new to someone who just arrived.
+- **Postconditions:** The version is remembered as seen.
+- **Exceptions:**
+  - Updating from 0.6.4 or older, which didn't remember it: only the current version's changes are shown.
+  - An older version put back by hand shows nothing.
+- **Business rule:** It never stops or delays a broadcast or a stream, and needs no network.

@@ -4,6 +4,7 @@
 mod app_list;
 mod audio_decoder;
 mod audio_encoder;
+mod changelog;
 mod contacts;
 mod controller;
 mod decoder;
@@ -225,6 +226,8 @@ fn main() -> eframe::Result {
         Err(e) => tracing::warn!("could not migrate data from the {OLD_APP_NAME} folder: {e:#}"),
     }
 
+    // Before the identity is made: someone who never ran Peeroxide has none.
+    let new_install = !dir.join("identity.cert.der").exists();
     let identity = Identity::load_or_create(&dir).unwrap_or_else(|e| {
         tracing::warn!(
             "could not load identity from {}: {e:#}; using a temporary one",
@@ -271,6 +274,7 @@ fn main() -> eframe::Result {
                 display_name,
                 settings,
                 dir,
+                new_install,
             };
             Ok(Box::new(launcher::Launcher::new(
                 start,

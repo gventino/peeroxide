@@ -107,6 +107,8 @@ pub struct Settings {
     /// Keep running in the tray when the window is closed (Windows). On unless turned off in
     /// Settings or in this file.
     pub tray: Option<bool>,
+    /// The last version whose changes were shown ("What's new").
+    pub seen_version: Option<String>,
 }
 
 impl Settings {
@@ -165,12 +167,14 @@ mod tests {
             show_stats: true,
             skip_tailscale: true,
             tray: Some(false),
+            seen_version: Some("0.6.5".into()),
         };
         s.save(dir.path()).unwrap();
         let loaded = Settings::load(dir.path());
         assert_eq!(loaded, s);
         assert_eq!(loaded.preset(), Preset::P720);
         assert!(!loaded.tray());
+        assert_eq!(loaded.seen_version.as_deref(), Some("0.6.5"));
 
         std::fs::write(dir.path().join(FILE), "not = [valid").unwrap();
         assert_eq!(Settings::load(dir.path()), Settings::default());

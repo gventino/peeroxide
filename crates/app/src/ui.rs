@@ -17,6 +17,7 @@ use peeroxide_net::{Fingerprint, Identity, SessionEvent, SessionId, StopReason};
 
 use crate::Args;
 use crate::audio_encoder::{audio_source, describe as describe_audio};
+use crate::changelog::{self, OnStart, Release};
 use crate::contacts::{Contact, Contacts, ago};
 use crate::controller::{Controller, Event, PeerTarget, local_ipv4s};
 use crate::encoder::{EncoderEnd, PreviewFrame};
@@ -86,6 +87,7 @@ pub struct App {
     picker: bool,
     /// The settings window is open.
     settings_open: bool,
+    whats_new: Option<WhatsNew>,
     /// The broadcast port as typed in the settings window.
     port_input: String,
     thumbs: Thumbnails,
@@ -109,6 +111,7 @@ impl App {
         display_name: String,
         settings: Settings,
         dir: PathBuf,
+        new_install: bool,
         ctx: egui::Context,
     ) -> anyhow::Result<Self> {
         egui_extras::install_image_loaders(&ctx);
@@ -159,6 +162,7 @@ impl App {
             fullscreen_since: None,
             picker: false,
             settings_open: false,
+            whats_new: None,
             port_input: String::new(),
             thumbs,
             preview: None,
@@ -168,6 +172,7 @@ impl App {
         app.sync_lookup_contacts();
         app.refresh_sources();
         app.apply_tray_setting(&ctx);
+        app.show_news(new_install);
         if args.share_audio {
             app.settings.share_audio = true;
         }
@@ -1577,6 +1582,106 @@ impl App {
         }
     }
 
+    /// After an update, once: what changed since the version used before.
+    fn show_news(&mut self, new_install: bool) {
+        let current = changelog::current();
+        let seen = self.settings.seen_version.as_deref();
+        if let OnStart::Since(since) = changelog::on_start(seen, new_install, &current) {
+            let releases = changelog::news(changelog::all(), since.as_ref(), &current);
+            if !releases.is_empty() {
+                tracing::info!(count = releases.len(), "showing what's new");
+                self.whats_new = Some(WhatsNew {
+                    releases,
+                    all: false,
+                });
+            }
+        } else if !new_install {
+            return;
+        }
+        self.settings.seen_version = Some(current.to_string());
+        self.save_settings();
+    }
+
+    fn version_ui(&mut self, ui: &mut egui::Ui) {
+        let station = station_of(ui);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let small = |text: &str| RichText::new(text).size(12.0).color(station.muted);
+            ui.label(small(concat!(env!("CARGO_PKG_VERSION"), " ·")));
+            if ui
+                .add(egui::Link::new(small("What's new")))
+                .on_hover_text("The changes in every version")
+                .clicked()
+            {
+                self.whats_new = Some(WhatsNew::everything());
+            }
+        });
+    }
+
+    fn whats_new_modal(&mut self, ctx: &egui::Context) {
+        let Some(news) = &self.whats_new else {
+            return;
+        };
+        let station = theme::station(ctx.global_style().visuals.dark_mode);
+        let area = ctx.content_rect();
+        let width = (area.width() - 96.0).clamp(300.0, 560.0);
+        let mut close = false;
+        let mut everything = false;
+        let response = egui::Modal::new(egui::Id::new("whats-new"))
+            .frame(
+                egui::Frame::NONE
+                    .fill(station.key)
+                    .corner_radius(egui::CornerRadius::same(6))
+                    .inner_margin(egui::Margin::same(24)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("What's new")
+                            .color(station.body)
+                            .font(FontId::new(22.0, theme::condensed())),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let x = RichText::new("×").size(22.0).color(station.muted);
+                        close = ui
+                            .add(egui::Button::new(x).frame(false))
+                            .on_hover_text("Close")
+                            .clicked();
+                    });
+                });
+                ui.add_space(8.0);
+                // Its own position for each list, so the full one starts at the top.
+                egui::ScrollArea::vertical()
+                    .id_salt(news.all)
+                    .max_height((area.height() - 220.0).max(120.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for (i, release) in news.releases.iter().enumerate() {
+                            if i > 0 {
+                                ui.add_space(18.0);
+                            }
+                            release_ui(ui, &station, release);
+                        }
+                    });
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    close |= column_key(ui, &station, "Close").clicked();
+                    if !news.all {
+                        ui.add_space(8.0);
+                        everything =
+                            station_button(ui, &station, "All versions", false, 30.0, 14.0)
+                                .clicked();
+                    }
+                });
+            });
+        if close || response.should_close() {
+            self.whats_new = None;
+        } else if everything {
+            self.whats_new = Some(WhatsNew::everything());
+        }
+    }
+
     fn open_settings(&mut self) {
         self.port_input = self
             .settings
@@ -1957,6 +2062,10 @@ impl eframe::App for App {
             .exact_size(COLUMN_WIDTH)
             .frame(frame)
             .show(ui, |ui| {
+                egui::Panel::bottom("version")
+                    .frame(egui::Frame::NONE)
+                    .show_separator_line(false)
+                    .show(ui, |ui| self.version_ui(ui));
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| self.station_column(ui));
@@ -1972,6 +2081,8 @@ impl eframe::App for App {
         if self.settings_open {
             self.settings_modal(ui.ctx());
         }
+        // Fullscreen shows only the stream; this waits until it ends.
+        self.whats_new_modal(ui.ctx());
         self.update_fullscreen(&ctx, fullscreen);
     }
 }
@@ -2025,6 +2136,52 @@ fn truncate(s: &str, max: usize) -> String {
 
 fn station_of(ui: &egui::Ui) -> Station {
     theme::station(ui.visuals().dark_mode)
+}
+
+/// The "What's new" window: the news after an update, or every version.
+struct WhatsNew {
+    releases: Vec<&'static Release>,
+    all: bool,
+}
+
+impl WhatsNew {
+    fn everything() -> Self {
+        Self {
+            releases: changelog::all().iter().collect(),
+            all: true,
+        }
+    }
+}
+
+fn release_ui(ui: &mut egui::Ui, station: &Station, release: &Release) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(release.version.to_string())
+                .color(station.body)
+                .font(FontId::new(17.0, theme::condensed())),
+        );
+        ui.label(RichText::new(&release.date).size(12.0).color(station.muted));
+    });
+    ui.add_space(4.0);
+    for item in &release.items {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.label(RichText::new("•").color(station.muted));
+            let mut text = egui::text::LayoutJob::default();
+            for span in item {
+                // There is no bold font: what stands out is brighter than the rest.
+                let color = if span.bold {
+                    station.body
+                } else {
+                    station.body.lerp_to_gamma(station.muted, 0.6)
+                };
+                let format = egui::TextFormat::simple(FontId::proportional(14.0), color);
+                text.append(&span.text, 0.0, format);
+            }
+            ui.add(egui::Label::new(text).wrap());
+        });
+        ui.add_space(4.0);
+    }
 }
 
 fn section_label(ui: &mut egui::Ui, station: &Station, text: &str) {
