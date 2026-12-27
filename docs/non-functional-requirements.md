@@ -38,6 +38,7 @@ mindmap
 | NFR-02 | Frame Rate | The system should sustain at least 30 FPS at 1080p on typical consumer hardware from the last ~5 years, and 60 FPS at 1080p when the broadcaster has a hardware video encoder. |
 | NFR-03 | Resource Efficiency | The application should use hardware-accelerated encode/decode (e.g., NVENC, Quick Sync, VideoToolbox, VAAPI) when available, to minimize CPU load during capture, encoding, and decoding. |
 | NFR-13 | Audio/Video Synchronization | When audio is shared, it should play within about 45 ms before to 125 ms after the matching video (the detectability thresholds of ITU-R BT.1359). Sync is achieved by delaying audio, never by delaying video. |
+| NFR-18 | Clean Boost | Volume above 100% (FR-27) shall never send a sample beyond the output's full scale: peaks are turned down smoothly instead of being cut off. It adds no delay (NFR-13), and up to 100% the sound is exactly what it would be without it. The audio callback stays free of locks and allocation. |
 | NFR-16 | Background Efficiency | In the tray with nothing running, the application should use practically no CPU. While it only plays a stream's audio in the background, it should not decode the video. |
 
 ## Reliability
