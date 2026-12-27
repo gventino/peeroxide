@@ -8,6 +8,8 @@ use anyhow::Context;
 use peeroxide_net::Fingerprint;
 use serde::{Deserialize, Serialize};
 
+use crate::volume;
+
 const FILE: &str = "contacts.toml";
 pub const MAX_CONTACTS: usize = 50;
 const MAX_ADDRS: usize = 8;
@@ -22,6 +24,10 @@ pub struct Contact {
     pub addrs: Vec<SocketAddr>,
     /// Unix seconds of the last successful connection.
     pub last_seen: u64,
+    /// The playback volume last used for them, in percent. Belongs to the ID: someone else with
+    /// the same name doesn't get it (AC-18).
+    #[serde(default, deserialize_with = "volume::lenient")]
+    pub volume: Option<u16>,
 }
 
 /// Newest first.
@@ -67,7 +73,8 @@ impl Contacts {
         self.list.iter().find(|c| c.fingerprint == fingerprint_hex)
     }
 
-    /// Records a successful connection: `working` first, then the other known addresses.
+    /// Records a successful connection: `working` first, then the other known addresses. Someone
+    /// new gets `volume`; the others keep theirs.
     pub fn remember(
         &mut self,
         fingerprint: &Fingerprint,
@@ -75,6 +82,7 @@ impl Contacts {
         working: SocketAddr,
         known: &[SocketAddr],
         now: u64,
+        volume: u16,
     ) {
         let hex = fingerprint.to_hex();
         let previous = self
@@ -96,9 +104,17 @@ impl Contacts {
                 name: sanitize_name(name),
                 addrs,
                 last_seen: now,
+                volume: previous.and_then(|c| c.volume).or(Some(volume)),
             },
         );
         self.list.truncate(MAX_CONTACTS);
+    }
+
+    /// Not for someone who isn't saved (any more).
+    pub fn set_volume(&mut self, fingerprint: &str, percent: u16) {
+        if let Some(c) = self.list.iter_mut().find(|c| c.fingerprint == fingerprint) {
+            c.volume = Some(percent);
+        }
     }
 
     pub fn remove(&mut self, fingerprint: &str) {
@@ -150,8 +166,8 @@ mod tests {
     #[test]
     fn remembers_newest_first_and_merges_addresses() {
         let mut c = Contacts::default();
-        c.remember(&fp(1), "Alice", addr("26.0.0.1:5000"), &[], 10);
-        c.remember(&fp(2), "Bob", addr("26.0.0.2:5000"), &[], 20);
+        c.remember(&fp(1), "Alice", addr("26.0.0.1:5000"), &[], 10, 100);
+        c.remember(&fp(2), "Bob", addr("26.0.0.2:5000"), &[], 20, 100);
         assert_eq!(c.list()[0].name, "Bob");
 
         c.remember(
@@ -160,6 +176,7 @@ mod tests {
             addr("192.168.0.5:5000"),
             &[addr("26.0.0.1:5000")],
             30,
+            100,
         );
         let alice = &c.list()[0];
         assert_eq!(alice.name, "Alice B.");
@@ -173,10 +190,53 @@ mod tests {
     }
 
     #[test]
+    fn everyone_keeps_their_own_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let volume = |c: &Contacts, n| c.get(&fp(n).to_hex()).and_then(|c| c.volume);
+        let mut c = Contacts::default();
+        c.remember(&fp(1), "Ana", addr("26.0.0.1:1"), &[], 1, 40);
+        c.set_volume(&fp(1).to_hex(), 150);
+        c.remember(&fp(2), "Ana", addr("26.0.0.2:1"), &[], 2, 100);
+        c.remember(&fp(1), "Ana", addr("26.0.0.1:1"), &[], 3, 100);
+        assert_eq!(volume(&c, 1), Some(150), "kept when connecting again");
+        assert_eq!(volume(&c, 2), Some(100), "same name, another ID");
+        c.save(dir.path()).unwrap();
+        assert_eq!(Contacts::load(dir.path()), c);
+
+        c.remove(&fp(1).to_hex());
+        c.set_volume(&fp(1).to_hex(), 150);
+        assert_eq!(volume(&c, 1), None, "forgotten");
+    }
+
+    #[test]
+    fn a_damaged_or_missing_volume_loses_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let contact = |n: u8, volume: &str| {
+            format!(
+                "[[contact]]\nfingerprint = \"{}\"\nname = \"x\"\naddrs = [\"26.0.0.1:1\"]\nlast_seen = {n}\n{volume}\n",
+                fp(n).to_hex()
+            )
+        };
+        let text = [
+            contact(4, ""),
+            contact(3, "volume = -7"),
+            contact(2, "volume = \"loud\""),
+            contact(1, "volume = 100000"),
+        ];
+        std::fs::write(dir.path().join(FILE), text.concat()).unwrap();
+        let volumes: Vec<_> = Contacts::load(dir.path())
+            .list()
+            .iter()
+            .map(|c| c.volume)
+            .collect();
+        assert_eq!(volumes, [None, None, None, Some(u16::MAX)]);
+    }
+
+    #[test]
     fn caps_list_and_address_count() {
         let mut c = Contacts::default();
         for i in 0..=MAX_CONTACTS as u8 {
-            c.remember(&fp(i), "x", addr("26.0.0.1:1"), &[], u64::from(i));
+            c.remember(&fp(i), "x", addr("26.0.0.1:1"), &[], u64::from(i), 100);
         }
         assert_eq!(c.list().len(), MAX_CONTACTS);
         assert!(c.get(&fp(0).to_hex()).is_none(), "oldest dropped");
@@ -184,7 +244,7 @@ mod tests {
         let many: Vec<SocketAddr> = (1..20)
             .map(|p| SocketAddr::from(([10, 0, 0, 1], p)))
             .collect();
-        c.remember(&fp(99), "y", addr("26.0.0.9:9"), &many, 100);
+        c.remember(&fp(99), "y", addr("26.0.0.9:9"), &many, 100, 100);
         assert_eq!(c.get(&fp(99).to_hex()).unwrap().addrs.len(), MAX_ADDRS);
     }
 
@@ -194,8 +254,8 @@ mod tests {
         assert_eq!(Contacts::load(dir.path()), Contacts::default());
 
         let mut c = Contacts::default();
-        c.remember(&fp(1), "Alice", addr("26.0.0.1:5000"), &[], 10);
-        c.remember(&fp(2), "Bob", addr("26.0.0.2:5000"), &[], 20);
+        c.remember(&fp(1), "Alice", addr("26.0.0.1:5000"), &[], 10, 100);
+        c.remember(&fp(2), "Bob", addr("26.0.0.2:5000"), &[], 20, 100);
         c.save(dir.path()).unwrap();
         let mut loaded = Contacts::load(dir.path());
         assert_eq!(loaded, c);
@@ -229,7 +289,7 @@ mod tests {
     #[test]
     fn flags_same_name_with_different_id() {
         let mut c = Contacts::default();
-        c.remember(&fp(1), "Alice", addr("26.0.0.1:5000"), &[], 10);
+        c.remember(&fp(1), "Alice", addr("26.0.0.1:5000"), &[], 10, 100);
         let alice = fp(1).to_hex();
         let impostor = fp(2).to_hex();
         assert!(c.name_conflict(" alice ", &impostor).is_some());
@@ -240,9 +300,9 @@ mod tests {
     #[test]
     fn sanitizes_names_from_the_network() {
         let mut c = Contacts::default();
-        c.remember(&fp(1), "\u{1b}[31mEve\n", addr("26.0.0.1:1"), &[], 1);
+        c.remember(&fp(1), "\u{1b}[31mEve\n", addr("26.0.0.1:1"), &[], 1, 100);
         assert_eq!(c.list()[0].name, "[31mEve");
-        c.remember(&fp(2), "   ", addr("26.0.0.1:1"), &[], 2);
+        c.remember(&fp(2), "   ", addr("26.0.0.1:1"), &[], 2, 100);
         assert_eq!(c.list()[0].name, "unnamed");
     }
 

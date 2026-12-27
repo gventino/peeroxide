@@ -12,10 +12,8 @@ use peeroxide_audio::{AudioApp, MutedApps};
 use peeroxide_tray::{Event, Icon, Item};
 
 use crate::app_list::AppList;
-use crate::mute_apps;
+use crate::{mute_apps, volume};
 
-/// Offered in the Volume menu; the window has the fine slider.
-const VOLUMES: [u8; 5] = [100, 75, 50, 25, 10];
 /// Names come from other people, and window titles can be long.
 const MAX_NAME: usize = 40;
 /// How long opening the menu may wait for a fresh list of the apps playing sound.
@@ -29,7 +27,7 @@ pub enum Action {
         key: String,
         muted: bool,
     },
-    Volume(u8),
+    Volume(u16),
     Muted(bool),
     StopWatching,
     /// Install the new version, or restart into it.
@@ -56,8 +54,9 @@ pub struct Watching {
 pub struct Status {
     pub sharing: Option<Sharing>,
     pub watching: Option<Watching>,
-    /// In percent.
-    pub volume: u8,
+    /// In percent, like the most it can be set to.
+    pub volume: u16,
+    pub volume_limit: u16,
     pub muted: bool,
     /// Remembered mute choices, by executable name.
     pub audio_apps: BTreeMap<String, bool>,
@@ -121,18 +120,16 @@ pub fn tooltip(status: &Status) -> String {
 }
 
 /// The level to tick: the one offered that is in use, if any.
-fn volume_items(volume: u8, muted: bool) -> Vec<Item<Action>> {
+fn volume_items(volume: u16, muted: bool, limit: u16) -> Vec<Item<Action>> {
     let mut items = vec![
         Item::check("Mute", Action::Muted(!muted), muted),
         Item::Separator,
     ];
-    items.extend(VOLUMES.map(|v| {
-        Item::check(
-            format!("{v}%"),
-            Action::Volume(v),
-            !muted && v == volume.min(100),
-        )
-    }));
+    items.extend(
+        volume::levels(limit)
+            .into_iter()
+            .map(|v| Item::check(format!("{v}%"), Action::Volume(v), !muted && v == volume)),
+    );
     items
 }
 
@@ -188,7 +185,7 @@ pub fn menu(status: &Status, apps: &[AudioApp], muted: &MutedApps) -> Vec<Item<A
         if w.audio {
             items.push(Item::Submenu {
                 text: "Volume".into(),
-                items: volume_items(status.volume, status.muted),
+                items: volume_items(status.volume, status.muted, status.volume_limit),
             });
         }
         items.push(Item::action("Stop watching", Action::StopWatching));
@@ -441,6 +438,7 @@ mod tests {
         let status = Status {
             watching: watching(true),
             volume: 50,
+            volume_limit: 100,
             ..Default::default()
         };
         assert_eq!(
@@ -463,10 +461,14 @@ mod tests {
 
     #[test]
     fn muted_ticks_mute_and_no_level() {
-        let items = texts(&volume_items(50, true));
+        let items = texts(&volume_items(50, true, 100));
         assert_eq!(items, ["✓Mute", "-", "100%", "75%", "50%", "25%", "10%"]);
+        assert_eq!(
+            texts(&volume_items(150, false, 150))[2..5],
+            ["✓150%", "125%", "100%"]
+        );
         // Set with the slider to something the menu doesn't offer.
-        assert!(!texts(&volume_items(63, false)).join("").contains('✓'));
+        assert!(!texts(&volume_items(63, false, 100)).join("").contains('✓'));
     }
 
     #[test]

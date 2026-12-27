@@ -22,6 +22,7 @@ mod ui;
 mod updates;
 mod video;
 mod viewer_state;
+mod volume;
 
 use std::path::{Path, PathBuf};
 

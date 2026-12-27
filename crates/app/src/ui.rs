@@ -31,6 +31,7 @@ use crate::tray::{self, AppTray, Close};
 use crate::updates::{self, State as UpdateState, Updates};
 use crate::video::VideoView;
 use crate::viewer_state::{PeerRef, ViewerInput, ViewerState};
+use crate::volume;
 
 const FULLSCREEN_BAR_HEIGHT: f32 = 56.0;
 const COLUMN_WIDTH: f32 = 340.0;
@@ -55,6 +56,8 @@ pub struct App {
     h265_encoder: Option<&'static str>,
     /// Apps left out of a shared monitor's sound; shared with a running broadcast.
     muted_apps: MutedApps,
+    /// Chosen for who is being watched, in percent; the limit in Settings may hold it lower.
+    volume: u16,
     viewer_count: usize,
     broadcast_note: Option<String>,
     viewer: ViewerState,
@@ -135,6 +138,7 @@ impl App {
             codec: args.codec.into(),
             h265_encoder: hardware_h265_encoder(),
             muted_apps: MutedApps::new(settings.audio_apps.clone()),
+            volume: settings.last_volume(),
             settings,
             contacts: Contacts::load(&dir),
             watch_target: None,
@@ -170,7 +174,7 @@ impl App {
             thumbs,
             preview: None,
         };
-        app.ctrl.output.set_volume(app.settings.volume());
+        app.apply_volume();
         app.ctrl.output.set_muted(app.settings.muted);
         app.sync_lookup_contacts();
         app.refresh_sources();
@@ -418,6 +422,13 @@ impl App {
             fingerprint: target.fingerprint,
             name: target.name.clone(),
         }));
+        let own = self
+            .contacts
+            .get(&target.fingerprint.to_hex())
+            .and_then(|c| c.volume);
+        self.volume = volume::start(own, self.settings.last_volume());
+        // Before the session, so not even its first sound plays at the last person's volume.
+        self.apply_volume();
         self.watch_target = Some(target.clone());
         self.session = Some(self.ctrl.watch(target));
     }
@@ -439,11 +450,15 @@ impl App {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        self.contacts
-            .remember(&target.fingerprint, name, remote, &target.addrs, now);
-        if let Err(e) = self.contacts.save(&self.dir) {
-            tracing::warn!("could not save contacts: {e:#}");
-        }
+        self.contacts.remember(
+            &target.fingerprint,
+            name,
+            remote,
+            &target.addrs,
+            now,
+            self.volume,
+        );
+        self.save_contacts();
         self.sync_lookup_contacts();
     }
 
@@ -604,7 +619,8 @@ impl App {
         tray::Status {
             sharing,
             watching,
-            volume: self.settings.volume.unwrap_or(100).min(100),
+            volume: self.volume_now(),
+            volume_limit: self.settings.volume_limit(),
             muted: self.settings.muted,
             audio_apps: self.settings.audio_apps.clone(),
             update: self.updates.as_ref().and_then(|u| u.state().button()),
@@ -647,7 +663,7 @@ impl App {
             }
             tray::Action::Volume(percent) => {
                 self.set_volume(percent);
-                self.save_settings();
+                self.save_volume();
             }
             tray::Action::Muted(muted) => self.set_muted(muted),
             tray::Action::StopWatching => self.apply(ViewerInput::StopWatching),
@@ -701,12 +717,39 @@ impl App {
 
     /// Turning the volume up from zero or changing it also unmutes. Doesn't save: a slider being
     /// dragged calls this on every step.
-    fn set_volume(&mut self, percent: u8) {
-        self.settings.volume = Some(percent);
-        self.ctrl.output.set_volume(f32::from(percent) / 100.0);
+    fn set_volume(&mut self, percent: u16) {
+        self.volume = percent;
+        self.apply_volume();
+        self.settings.volume = Some(percent.min(100));
+        if let Some(target) = &self.watch_target {
+            self.contacts
+                .set_volume(&target.fingerprint.to_hex(), percent);
+        }
         if self.settings.muted && percent > 0 {
             self.settings.muted = false;
             self.ctrl.output.set_muted(false);
+        }
+    }
+
+    /// The volume that plays: what was chosen, within the limit.
+    fn volume_now(&self) -> u16 {
+        self.volume.min(self.settings.volume_limit())
+    }
+
+    fn apply_volume(&self) {
+        self.ctrl
+            .output
+            .set_volume(f32::from(self.volume_now()) / 100.0);
+    }
+
+    fn save_volume(&self) {
+        self.save_settings();
+        self.save_contacts();
+    }
+
+    fn save_contacts(&self) {
+        if let Err(e) = self.contacts.save(&self.dir) {
+            tracing::warn!("could not save contacts: {e:#}");
         }
     }
 
@@ -1071,9 +1114,7 @@ impl App {
         }
         if let Some(fp) = removed {
             self.contacts.remove(&fp);
-            if let Err(e) = self.contacts.save(&self.dir) {
-                tracing::warn!("could not save contacts: {e:#}");
-            }
+            self.save_contacts();
             self.sync_lookup_contacts();
         }
         if let Some(target) = picked {
@@ -1139,7 +1180,8 @@ impl App {
         }
         ui.horizontal(|ui| {
             let muted = self.settings.muted;
-            let mut percent = self.settings.volume.unwrap_or(100).min(100);
+            let limit = self.settings.volume_limit();
+            let mut percent = self.volume_now();
             let icon = if muted || percent == 0 {
                 "🔇"
             } else {
@@ -1152,15 +1194,37 @@ impl App {
             {
                 self.set_muted(!muted);
             }
+            let hint = if limit > 100 {
+                "Volume of this stream, on this computer only. Above 100% it plays louder than \
+                 it was sent; very high values bring up background noise too."
+            } else {
+                "Volume of this stream, on this computer only"
+            };
+            let mut position = volume::position(percent, limit);
             let slider = ui
-                .add(egui::Slider::new(&mut percent, 0..=100).suffix("%"))
-                .on_hover_text("Volume of this stream, on this computer only");
+                .add(
+                    egui::Slider::new(&mut position, 0.0..=1.0)
+                        .show_value(false)
+                        .smart_aim(false),
+                )
+                .on_hover_text(hint);
             if slider.changed() {
+                percent = volume::at(position, limit);
+            }
+            let number = ui
+                .scope(|ui| {
+                    if percent > 100 {
+                        ui.visuals_mut().override_text_color = Some(ui.visuals().warn_fg_color);
+                    }
+                    ui.add(percent_field(&mut percent, 0..=limit))
+                })
+                .inner
+                .on_hover_text(hint);
+            if slider.changed() || number.changed() {
                 self.set_volume(percent);
             }
-            // Save once the drag ends rather than on every step of it.
-            if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
-                self.save_settings();
+            if settled(&slider) || settled(&number) {
+                self.save_volume();
             }
         });
         let error = self
@@ -1171,6 +1235,42 @@ impl App {
         if let Some(e) = error {
             ui.colored_label(ui.visuals().warn_fg_color, format!("Can't play audio: {e}"));
         }
+    }
+
+    /// Whether the volume goes above 100%, and how far.
+    fn volume_limit_ui(&mut self, ui: &mut egui::Ui, station: &Station) {
+        let mut boost = self.settings.volume_boost();
+        let checkbox = ui
+            .checkbox(
+                &mut boost,
+                RichText::new("Allow volume above 100%").color(station.body),
+            )
+            .on_hover_text("Play quiet streams louder than they were sent. Only you hear it.");
+        if checkbox.changed() {
+            self.settings.volume_boost = Some(boost);
+            self.apply_volume();
+            self.save_settings();
+        }
+        if !boost {
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Up to").color(station.body));
+            let mut limit = self.settings.max_volume();
+            let field = ui
+                .add(percent_field(&mut limit, 100..=u16::MAX))
+                .on_hover_text(
+                    "Click to type any number. The loudest moments are turned down instead of \
+                     distorting, but very high values make everything loud, noise included.",
+                );
+            if field.changed() {
+                self.settings.max_volume = Some(limit);
+                self.apply_volume();
+            }
+            if settled(&field) {
+                self.save_settings();
+            }
+        });
     }
 
     /// The watched stream alone, with a control bar that hides (with the cursor) when the
@@ -1852,6 +1952,9 @@ impl App {
                     self.save_settings();
                 }
                 ui.add_space(12.0);
+                section_label(ui, &station, "Sound");
+                self.volume_limit_ui(ui, &station);
+                ui.add_space(12.0);
                 section_label(ui, &station, "Network");
                 let live = self.ctrl.broadcast.is_some();
                 ui.horizontal(|ui| {
@@ -2216,6 +2319,20 @@ fn truncate(s: &str, max: usize) -> String {
 
 fn station_of(ui: &egui::Ui) -> Station {
     theme::station(ui.visuals().dark_mode)
+}
+
+/// A percentage to drag or type. Typing counts once it is finished: on the way to 1000 there is
+/// a 1.
+fn percent_field(value: &mut u16, range: std::ops::RangeInclusive<u16>) -> egui::DragValue<'_> {
+    egui::DragValue::new(value)
+        .range(range)
+        .suffix("%")
+        .update_while_editing(false)
+}
+
+/// The value won't change again right away: time to save it, rather than on every step of a drag.
+fn settled(response: &egui::Response) -> bool {
+    response.drag_stopped() || (response.changed() && !response.dragged())
 }
 
 /// The "What's new" window: the news after an update, or every version.

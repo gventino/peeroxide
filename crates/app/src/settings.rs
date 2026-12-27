@@ -5,6 +5,8 @@ use anyhow::Context;
 use peeroxide_codec::Preset;
 use serde::{Deserialize, Serialize};
 
+use crate::volume;
+
 const FILE: &str = "settings.toml";
 
 /// Which side of the palette to paint. `System` follows Windows.
@@ -86,8 +88,10 @@ pub struct Settings {
     pub broadcast_port: Option<u16>,
     /// Share the source's audio when broadcasting. Off unless the user turns it on.
     pub share_audio: bool,
-    /// Playback volume of watched streams, in percent (100 when unset).
-    pub volume: Option<u8>,
+    /// The last playback volume used, in percent, up to 100 (100 when unset). People watched
+    /// for the first time start at it; the others have their own, in contacts.toml.
+    #[serde(deserialize_with = "volume::lenient")]
+    pub volume: Option<u16>,
     pub muted: bool,
     /// Apps muted (true) or not (false) in a shared monitor's sound, by executable name. Apps
     /// not listed follow the default: voice chat apps muted, others not.
@@ -109,6 +113,11 @@ pub struct Settings {
     pub tray: Option<bool>,
     /// The last version whose changes were shown ("What's new").
     pub seen_version: Option<String>,
+    /// Let the playback volume go above 100%. On unless turned off in Settings or in this file.
+    pub volume_boost: Option<bool>,
+    /// How far above 100% it goes, in percent: any number from 100 up (150 when unset).
+    #[serde(deserialize_with = "volume::lenient")]
+    pub max_volume: Option<u16>,
 }
 
 impl Settings {
@@ -127,9 +136,27 @@ impl Settings {
         std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
     }
 
-    /// Playback volume as 0.0–1.0.
-    pub fn volume(&self) -> f32 {
-        f32::from(self.volume.unwrap_or(100).min(100)) / 100.0
+    /// The last playback volume used, in percent.
+    pub fn last_volume(&self) -> u16 {
+        self.volume.unwrap_or(100).min(100)
+    }
+
+    pub fn volume_boost(&self) -> bool {
+        self.volume_boost.unwrap_or(true)
+    }
+
+    /// The limit chosen for the boost, whether or not it is on.
+    pub fn max_volume(&self) -> u16 {
+        self.max_volume.unwrap_or(volume::DEFAULT_LIMIT).max(100)
+    }
+
+    /// The highest playback volume right now, in percent.
+    pub fn volume_limit(&self) -> u16 {
+        if self.volume_boost() {
+            self.max_volume()
+        } else {
+            100
+        }
     }
 
     pub fn tray(&self) -> bool {
@@ -168,6 +195,8 @@ mod tests {
             skip_tailscale: true,
             tray: Some(false),
             seen_version: Some("0.6.5".into()),
+            volume_boost: Some(false),
+            max_volume: Some(1000),
         };
         s.save(dir.path()).unwrap();
         let loaded = Settings::load(dir.path());
@@ -203,12 +232,35 @@ mod tests {
         assert!(!s.show_stats, "the debug figures stay hidden");
         assert!(!s.skip_tailscale, "the tailnet is asked");
         assert!(s.tray(), "closing keeps it in the tray");
-        assert_eq!(s.volume(), 1.0);
+        assert_eq!(s.last_volume(), 100, "nobody gets louder by updating");
+        assert_eq!(s.volume_limit(), 150);
         let loud = Settings {
             volume: Some(250),
             ..Default::default()
         };
-        assert_eq!(loud.volume(), 1.0);
+        assert_eq!(loud.last_volume(), 100);
+    }
+
+    #[test]
+    fn the_volume_limit_is_the_users_choice() {
+        let limit = |text: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(
+                dir.path().join(FILE),
+                format!("display_name = \"Ana\"\n{text}"),
+            )
+            .unwrap();
+            let s = Settings::load(dir.path());
+            assert_eq!(s.display_name.as_deref(), Some("Ana"), "{text}");
+            s.volume_limit()
+        };
+        assert_eq!(limit("max_volume = 1000"), 1000);
+        assert_eq!(limit("max_volume = 1000\nvolume_boost = false"), 100);
+        assert_eq!(limit("max_volume = 20"), 100);
+        // Damaged values cost nothing else in the file.
+        assert_eq!(limit("max_volume = -5"), 150);
+        assert_eq!(limit("max_volume = \"loud\"\nvolume = 300"), 150);
+        assert_eq!(limit("max_volume = 99999999"), u16::MAX);
     }
 
     /// Older versions saved the display name; the Internet preset was renamed from 20 to 24 fps.
