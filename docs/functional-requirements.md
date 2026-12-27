@@ -52,7 +52,7 @@ Each broadcaster streams independently to whichever viewers are currently connec
 | FR-13 | Cross-Platform Interoperability | A broadcaster running on one supported OS shall be viewable by a viewer running on any other supported OS (Windows, macOS, Linux). | High |
 | FR-14 | Audio Sharing | A broadcaster shall be able to share the audio of the captured source alongside the video: only the shared application's sound for a window, or the computer's sound output (excluding Peeroxide's own playback) for a full desktop. The microphone is never captured. Viewers hear the audio in sync with the video. | Medium |
 | FR-15 | Broadcast Without Audio | Sharing audio shall be optional and off by default. The broadcaster chooses before starting a broadcast, the choice is remembered, and viewers are told when a broadcast has no audio. | Medium |
-| FR-16 | Viewer Volume Control | A viewer shall be able to change the playback volume of the stream (0–100%) and mute it. The setting only affects that viewer and is remembered across sessions. | Medium |
+| FR-16 | Viewer Volume Control | A viewer shall be able to change the playback volume of the stream (0–100%, or more with FR-27) and mute it. The setting only affects that viewer. The volume is remembered for each broadcaster, and mute for all of them. | Medium |
 | FR-17 | Automatic Updates | Every time it starts, the application shall check for a newer released version and, if one exists, download, verify, install it and restart, with visible progress and an option to skip. Without a newer version, or on any failure, it opens normally on the current version. | High |
 | FR-18 | Fullscreen Viewing | A viewer shall be able to show the watched stream alone, filling the screen, and leave that view at any time with the keyboard or the mouse. The volume controls stay reachable in fullscreen, and fullscreen ends when the stream ends. | Medium |
 | FR-19 | Quality Presets | Before starting a broadcast, a broadcaster shall be able to choose its quality: 720p or 1080p, each at 30 or 60 frames per second, or a low-bandwidth preset for internet links (720p at 24 frames per second). The choice is remembered. | Medium |
@@ -63,6 +63,7 @@ Each broadcaster streams independently to whichever viewers are currently connec
 | FR-24 | Single Running Copy | Starting the application while it is already running with the same profile shall bring the running copy to the front instead of starting another one. | Medium |
 | FR-25 | What's New | The first time a new version is opened, the application shall show what changed since the version used before. The changes in every version shall be available at any time from the main window. | Low |
 | FR-26 | Update While Running | While running, the application shall check for a newer released version every 12 hours and, only if one exists, offer it with a button in the main window (and in the tray menu). Nothing is downloaded until the user asks for it. | Medium |
+| FR-27 | Volume Boost | A viewer shall be able to raise the playback volume above 100%, up to a limit they choose. It is on by default with a limit of 150%; the limit can be changed, or the boost turned off, in Settings and in the settings file. | Medium |
 
 ## Traceability Notes
 
@@ -78,4 +79,5 @@ Each broadcaster streams independently to whichever viewers are currently connec
 - FR-22 and AC-15: closing the window no longer stops a broadcast, so the application has to make it obvious that it is still sharing.
 - FR-25 complements FR-17: updates install themselves, so without it people never learn what changed. The text ships inside the application (`CHANGELOG.md`), so it is signed with it (AC-12), works offline, and adds no network access (AC-13).
 - FR-26 completes FR-17: with the tray (FR-22), Peeroxide can run for weeks without starting, so the check at start alone would leave people on old versions. It never interrupts: the restart waits for the user while they broadcast or watch. See UC-15.
+- FR-27 extends FR-16 for broadcasters who are too quiet even at 100%. The limit is the viewer's own choice, with no upper bound; what keeps it safe is NFR-18 and the rules in AC-18, not a small number.
 - Current status of FR-14: audio capture exists for Windows (10 2004+ and 11) only. macOS and Linux broadcasters can't share audio yet (planned for 0.8, see the roadmap), but viewers on any platform can play audio from a Windows broadcaster, which keeps FR-13 intact.

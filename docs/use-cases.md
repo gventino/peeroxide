@@ -31,6 +31,7 @@ flowchart LR
     UC13["UC-13<br/>Listen in the Background"]
     UC14["UC-14<br/>See What Changed"]
     UC15["UC-15<br/>Update Without Reopening"]
+    UC16["UC-16<br/>Boost a Quiet Stream"]
     User(["Any user"])
 
     Broadcaster --> UC2
@@ -48,6 +49,7 @@ flowchart LR
     User --> UC14
     User --> UC15
     Viewer --> UC13
+    Viewer --> UC16
 
     UC3 -.includes.-> UC1
     UC4 -.includes.-> UC3
@@ -57,6 +59,7 @@ flowchart LR
     UC10 -.extends.-> UC3
     UC11 -.extends.-> UC3
     UC13 -.extends.-> UC3
+    UC16 -.extends.-> UC8
     UC13 -.extends.-> UC12
 ```
 
@@ -133,7 +136,7 @@ sequenceDiagram
 - **Main flow:**
   1. The viewer selects a different broadcaster, B, from the list.
   2. The app closes the connection to Broadcaster A.
-  3. The app opens a new connection to Broadcaster B (UC-03 main flow, steps 2-5).
+  3. The app opens a new connection to Broadcaster B (UC-03 main flow, steps 2-5), at the volume the viewer last used for B (UC-08).
 - **Postconditions:** The viewer now watches Broadcaster B exclusively; Broadcaster A no longer sends frames to this viewer.
 - **Business rule:** A viewer never holds more than one active viewing connection (enforces FR-06).
 
@@ -226,10 +229,11 @@ flowchart TD
 - **Actor:** Viewer
 - **Preconditions:** The viewer is watching a broadcaster (UC-03).
 - **Main flow:**
-  1. The viewer moves the volume slider (0–100%) or toggles mute.
+  1. The viewer moves the volume slider (0–100%, or more with UC-16) or toggles mute.
   2. The change applies immediately to what this viewer hears.
-  3. The volume and mute state are remembered across sessions and broadcasters.
-- **Alternate flow — from the tray (UC-12):** the viewer picks a level (100, 75, 50, 25 or 10%) or Mute in the tray menu's Volume entry. It is the same setting.
+  3. The volume is remembered for this broadcaster, by ID. Mute is remembered for all of them.
+- **Alternate flow — from the tray (UC-12):** the viewer picks a level (100, 75, 50, 25 or 10%, and some above 100% with UC-16) or Mute in the tray menu's Volume entry. It is the same setting.
+- **Alternate flow — someone new:** a broadcaster watched for the first time starts at the last volume used, but never above 100%.
 - **Postconditions:** The stream plays at the chosen volume. Nothing changes for the broadcaster or for other viewers.
 - **Exceptions:**
   - If the broadcaster isn't sharing audio (UC-07 alternate flow), the volume controls are replaced by a "The broadcaster isn't sharing audio" note.
@@ -403,3 +407,20 @@ stateDiagram-v2
     Ready --> Restarting: click
     Restarting --> [*]: new version opens
 ```
+
+## UC-16 — Boost a Quiet Stream
+
+- **Actor:** Viewer
+- **Preconditions:** The viewer is watching a broadcaster who shares audio (UC-03), and the boost is on (Settings → "Allow volume above 100%", on by default).
+- **Main flow:**
+  1. The broadcaster is too quiet at 100%. The viewer moves the slider further, up to their limit (150% unless changed), or types a number.
+  2. The stream gets louder at once. Its loudest moments are turned down instead of distorting (NFR-18).
+  3. The volume is remembered for this broadcaster only.
+- **Alternate flow — from the tray (UC-12):** the Volume entry also lists levels above 100%, up to the limit.
+- **Alternate flow — another limit:** in Settings, or with `max_volume` in `settings.toml`, the viewer sets any limit from 100% up. A volume above a lowered limit is held at the limit right away.
+- **Alternate flow — turn it off:** the viewer unticks the setting (`volume_boost = false`). Everything plays at 100% at most. The saved volumes stay, and count again if the boost is turned back on.
+- **Postconditions:** Nothing changes for the broadcaster, who isn't told, or for other viewers.
+- **Exceptions:**
+  - The volume is very high: everything plays near full scale, and background noise becomes audible.
+  - A volume or limit in the files is damaged: it is ignored, and the default is used.
+- **Business rule:** Only the viewer raises the volume, and only for the person they raised it for (AC-18).
