@@ -33,7 +33,7 @@ The current release key has the ID `1FAB31191B660C70`.
 
    It refuses to finish without the key, and it checks the signature against the public key the app is built with.
 5. **Smoke test** the exe in `dist/`: a broadcaster and a viewer, with sound.
-6. **Test the update locally** (recommended). `just serve-release dist/peeroxide-X.Y.Z-windows-x64.zip` pretends to be GitHub on this PC. Copy an older build into a folder and start it with `PEEROXIDE_UPDATE_URL=http://127.0.0.1:8765/releases`. It should update, restart and show "Updated to X.Y.Z".
+6. **Test the update locally** (recommended). `just serve-release dist/peeroxide-X.Y.Z-windows-x64.zip` pretends to be GitHub on this PC. Copy an older build into a folder and start it with `PEEROXIDE_UPDATE_URL=http://127.0.0.1:8765/releases`. It should update, restart and show "Updated to X.Y.Z". For the button in the running app, start the older build before the server, with `PEEROXIDE_UPDATE_EVERY=5` (seconds between checks) set too.
 7. **Tag** the release commit and push the tag:
    `git tag -a vX.Y.Z-pre-alpha -m "Peeroxide X.Y.Z (pre-alpha)"`, then `git push origin vX.Y.Z-pre-alpha`
 8. **Write the release notes** (template below) and add the checksums (`Get-FileHash <file> -Algorithm SHA256`).

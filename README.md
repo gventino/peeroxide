@@ -48,13 +48,15 @@ Your display name can be changed with **Edit** next to it (not while broadcastin
 
 Every time it opens, Peeroxide checks for a newer version, like Discord or Steam do. If there is one, it downloads it (with a progress bar and a **Skip** button to open right away instead), checks it, replaces itself in the same folder, and restarts. "Updated to X" then shows under your name.
 
+While it runs, it looks again every 12 hours. If there is a new version, an **Update to X** button appears under your name and in the tray menu; nothing is downloaded until you click it. Peeroxide then restarts by itself, unless you are broadcasting or watching: in that case it waits for you to click **Restart to update**.
+
 - **Only genuine updates are installed.** Each release is signed with a key that never leaves the maintainer's computer. The app checks that signature, and that the package is exactly the version it claims to be, before touching anything (AC-12). A package that fails the check is thrown away, and the app says so.
 - **It never gets in the way.** Offline, or GitHub unreachable: the app opens within about 5 seconds with a quiet note. Any error leaves the installed version as it was.
 - **Same folder, same permissions.** The firewall permission you gave keeps working after an update.
 - **A folder it can't write to** (such as Program Files): a note offers the download page instead.
 - **Windows and Linux (x64) packages are published.** On macOS the app just opens.
-- **To turn it off:** start with `--no-update`, or set the environment variable `PEEROXIDE_NO_UPDATE=1` (`0`, `false`, `off` or `no` leave the check on). Development builds (`cargo run`) never update themselves.
-- **Privacy:** the check tells GitHub your IP address and the app version, nothing else (AC-13).
+- **To turn it off:** start with `--no-update`, or set the environment variable `PEEROXIDE_NO_UPDATE=1` (`0`, `false`, `off` or `no` leave the checks on). Development builds (`cargo run`) never update themselves.
+- **Privacy:** each check (at start, and every 12 hours while running) tells GitHub your IP address and the app version, nothing else (AC-13).
 - The first version with the updater has to be installed by hand once; later ones arrive by themselves.
 
 How releases are signed and published: [docs/releasing.md](docs/releasing.md).
@@ -178,7 +180,7 @@ Mapping to [abuse-cases.md](docs/abuse-cases.md):
 | AC-10 Capture beyond the selection | Windows are captured through the OS window-capture API, never by cropping a desktop capture. A window's audio is captured through the OS per-process loopback API (that app's process tree only), never by filtering the whole system's sound. The microphone is never captured. |
 | AC-11 Unintended audio disclosure | Audio is off by default and chosen per broadcast; the UI states exactly what is captured; a window shares only its app's sound; Peeroxide's own playback is excluded; a monitor share can leave out any app playing sound, and voice chat apps are left out unless the broadcaster says otherwise; nothing is captured while no one watches. |
 | AC-12 Malicious update | Updates must carry a minisign signature from the release key, which is kept offline and never on GitHub. The signed comment must name the exact package, and only strictly newer versions are accepted, so neither an old package nor a downgrade can be slipped in. HTTPS only, with size caps; nothing is extracted before verification, and the package's own paths are never used. |
-| AC-13 Update check exposure | One request per start, carrying only the app version; `--no-update` turns it off. |
+| AC-13 Update check exposure | One request per start and one every 12 hours while running, carrying only the app version; `--no-update` turns both off. |
 | AC-15 Unnoticed broadcast | Closing the window during a broadcast shows a notification every time; the icon has a red dot while sharing, and its tooltip and menu say how many are watching, with **Stop broadcasting** one click away. |
 | AC-16 Misleading names in the tray | Notifications are always titled "Peeroxide". Names from the network lose control and text-direction characters, are cut short, and are never something to click. |
 | AC-17 Local tray message abuse | Messages from other programs can only open the window: what was picked in the menu comes straight from Windows, not from a message. A running copy that doesn't answer properly is ignored, and Peeroxide opens normally. |
@@ -217,7 +219,7 @@ cargo clippy --workspace --all-targets
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs formatting, clippy and the tests on Windows, macOS and Linux on every push. It is also the only compile check of the macOS/Linux code so far.
 
-Automated tests (199) cover:
+Automated tests (211) cover:
 - the wire protocol, including malformed and oversized input and unknown codecs, for video and audio, and the fixed values of close codes, stream kinds and codecs;
 - identity persistence and fingerprint rejection;
 - real QUIC sessions on localhost: ordering, keyframe-first, stop reasons, viewer cap, version mismatch (including 0.3 peers), lagging viewers, switching, unreachable peers, which address answered;
@@ -233,6 +235,7 @@ Automated tests (199) cover:
   - the package: extracting the exe, rejecting archives with none or several, and paths that try to escape;
   - behaviour: size caps, skip, rate limits, a silent server (5 s), a second instance, insecure URLs;
   - restart options, and the notes shown after a failure;
+  - the update button: looking only never writes anything, when to look again, and each of its states, including never restarting by itself during a session;
 - saved contacts (merge, cap, corrupt files, ID-change detection), the sticky broadcast port, and audio settings defaults for older settings files;
 - the viewer state machine against the use-case diagram, the fullscreen rules (when to enter and leave, when the controls show), and the mini player's (when it shows, and where it opens: the corner, or where it was left if that's still on screen);
 - the tray: the menu in each state, volume levels, cleaned names, when closing hides or quits, the red dot, a second copy opening the running one, and messages from other programs picking nothing; and video paused in the tray (nothing decoded, resuming at a keyframe it asks for);
@@ -272,6 +275,9 @@ Developer tools: `cargo run --release -p peeroxide-capture --example probe` (lis
 - [x] Mini player, two instances on one PC driven with Win32 input: minimizing shows it in the corner (repainting about 60 times a second while the main window is minimized); dragging moves it; a double-click brings Peeroxide back and hides it; minimizing again reopens it where it was left (also after a restart, from `settings.toml`); 🗙 stops watching and leaves Peeroxide minimized; the broadcaster stopping closes it. The icons render, and the main window shows the stream again at once.
 - [ ] Mini player by hand: the resize grip, the mute button, and a second monitor or a display scale other than 100%.
 - [x] Tray, two instances on one PC driven with Win32 input: closing the broadcaster keeps the viewer connected, and the menu says "1 viewer"; muting an app and **Stop broadcasting** work from the menu; closing the viewer keeps the sound and takes its CPU use from 17.6% to 0.3% of a core (test pattern, H.265); volume, mute and **Stop watching** work from the menu; opening again shows a new picture even when the shared window is still; the mini player keeps playing while the menu is open; starting the exe again opens the running copy; **Quit** ends the process and tells the viewer; a removed icon comes back; with the setting off, from Settings or `settings.toml`, there's no icon and closing quits.
+- [x] What's new: opens once for a profile from 0.6.4, shows skipped versions together, doesn't open for a new profile, and lists every version from the bottom of the left column, on the dark and light sides.
+- [x] Updating while running, on one PC with a throwaway key and a local server: nothing shows without a newer version or a server; the button appears after the next check; with nothing running it installs and restarts into one process with one icon; while broadcasting it installs, keeps the viewer connected and waits for **Restart to update**, also after the broadcast ends, and the new version doesn't start broadcasting; a tampered package is rejected with a note and the exe stays as it was. The update at start still works.
+- [ ] Updating while running through GitHub (needs a release after the first one with the button).
 - [ ] Tray by hand: how the notifications and the red dot look, restarting Explorer, Windows 10, a second monitor with another scale, and muting Discord from the menu in a real call.
 - [ ] Audio over Radmin VPN with the **Internet / VPN** preset.
 - [x] H.265 on the RX 6600 (AMD): test pattern at 60 fps with the viewer on the same PC shows "H.265 61.0 fps", nothing dropped.

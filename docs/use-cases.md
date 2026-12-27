@@ -29,6 +29,8 @@ flowchart LR
     UC11["UC-11<br/>Watch in the Mini Player"]
     UC12["UC-12<br/>Keep Peeroxide in the Tray"]
     UC13["UC-13<br/>Listen in the Background"]
+    UC14["UC-14<br/>See What Changed"]
+    UC15["UC-15<br/>Update Without Reopening"]
     User(["Any user"])
 
     Broadcaster --> UC2
@@ -43,6 +45,8 @@ flowchart LR
     Viewer --> UC11
     User --> UC9
     User --> UC12
+    User --> UC14
+    User --> UC15
     Viewer --> UC13
 
     UC3 -.includes.-> UC1
@@ -368,3 +372,34 @@ stateDiagram-v2
   - Updating from 0.6.4 or older, which didn't remember it: only the current version's changes are shown.
   - An older version put back by hand shows nothing.
 - **Business rule:** It never stops or delays a broadcast or a stream, and needs no network.
+
+## UC-15 — Update Without Reopening
+
+- **Actor:** Any user, with the Update Service.
+- **Preconditions:** Peeroxide is running, and updates are enabled (as in UC-09).
+- **Main flow:**
+  1. Every 12 hours, Peeroxide asks the Update Service for its releases. Nothing shows while there is no newer version.
+  2. A newer version exists: an "Update to X" button appears in the left column, and in the tray menu.
+  3. The user clicks it. The package is downloaded, verified and installed as in UC-09, with the progress on the button. A broadcast or a stream goes on meanwhile.
+  4. Nothing is running: Peeroxide restarts in the new version.
+- **Alternate flow — busy:** the user is broadcasting or watching when the update is ready. The button says "Restart to update", and Peeroxide only restarts when it is clicked, even if the session ends before.
+- **Alternate flow — not now:** the user ignores the button. The version is installed at the next start (UC-09).
+- **Postconditions:** One copy runs, in the new version and with the same options. A broadcast or stream asked for on the command line isn't started again.
+- **Exceptions:**
+  - The check fails: nothing shows, and it is repeated an hour later.
+  - The check at start was skipped or failed: it is repeated a minute later.
+  - The download, verification or installation fails: a note says so, the button comes back, and the current version goes on working.
+  - The folder isn't writable: the note links to the download page.
+- **Business rule:** Never downloads without a click, and never restarts by itself in the middle of a session.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Nothing: app running
+    Nothing --> Available: check finds a newer version
+    Available --> Working: click
+    Working --> Available: failed (note)
+    Working --> Restarting: installed, nothing running
+    Working --> Ready: installed, broadcasting or watching
+    Ready --> Restarting: click
+    Restarting --> [*]: new version opens
+```

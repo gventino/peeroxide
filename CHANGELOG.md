@@ -5,6 +5,7 @@ What changed for the people using Peeroxide, newest first. The app shows this fi
 ## Unreleased
 
 - **The tray (Windows):** closing the window keeps Peeroxide running in the taskbar's corner. If you were sharing, you still are, and the icon has a red dot; if you were watching, you keep hearing it. Right-click the icon to stop, mute apps, change the volume or quit. Settings has a switch to turn it off.
+- **Update button:** Peeroxide also looks for a new version while it is running, every 12 hours. If there is one, a button under your name installs it when you click it.
 - **What's new:** this list opens once after an update, and any time from the bottom of the left column.
 
 ## 0.6.4 - 2026-11-06

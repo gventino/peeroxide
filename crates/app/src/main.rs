@@ -19,6 +19,7 @@ mod theme;
 mod thumbs;
 mod tray;
 mod ui;
+mod updates;
 mod video;
 mod viewer_state;
 
@@ -77,6 +78,15 @@ pub struct Args {
     /// check once.
     #[arg(long, hide = true, value_name = "VERSION")]
     pub just_updated: Option<String>,
+
+    /// Seconds between the update checks while running, to test them without waiting 12 hours.
+    #[arg(
+        long,
+        hide = true,
+        value_name = "SECONDS",
+        env = "PEEROXIDE_UPDATE_EVERY"
+    )]
+    pub update_every: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -214,7 +224,9 @@ fn main() -> eframe::Result {
     // Closed to the tray, or behind other windows: bring that copy back instead (FR-24). Asking
     // for something specific still opens a copy of its own.
     let specific = args.broadcast.is_some() || args.watch.is_some() || args.connect.is_some();
-    if !specific && peeroxide_tray::activate_running(&dir.to_string_lossy()) {
+    // The version that asked for a restart may still be closing.
+    let restarted = args.just_updated.is_some();
+    if !specific && !restarted && peeroxide_tray::activate_running(&dir.to_string_lossy()) {
         println!("Peeroxide is already running; opened its window.");
         return Ok(());
     }
@@ -264,7 +276,9 @@ fn main() -> eframe::Result {
         viewport,
         ..Default::default()
     };
-    eframe::run_native(
+    let restart = updates::Restart::default();
+    let restart_app = restart.clone();
+    let result = eframe::run_native(
         &title,
         options,
         Box::new(move |cc| {
@@ -275,13 +289,20 @@ fn main() -> eframe::Result {
                 settings,
                 dir,
                 new_install,
+                restart: restart_app,
             };
             Ok(Box::new(launcher::Launcher::new(
                 start,
                 cc.egui_ctx.clone(),
             )?))
         }),
-    )
+    );
+    // By now the window, the sessions and the tray icon are gone, so the new version finds
+    // neither this copy (FR-24) nor its broadcast port in use.
+    if let Some((exe, version)) = restart.get() {
+        launcher::relaunch_after_update(exe, version);
+    }
+    result
 }
 
 #[cfg(test)]

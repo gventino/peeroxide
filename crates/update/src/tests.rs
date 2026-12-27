@@ -158,6 +158,21 @@ fn up_to_date_when_nothing_newer() {
     assert!(matches!(f.run(false).0, Outcome::UpToDate));
 }
 
+/// The check every 12 hours: it must not touch the disk, nor get in the way of another copy.
+#[test]
+fn looking_for_an_update_changes_nothing() {
+    let mut f = Fixture::new(|_, _| {});
+    let _held = UpdateLock::acquire(f.dir.path()).unwrap();
+    let before = f.leftovers();
+    let found = check(&f.cfg).unwrap().expect("a newer version");
+    assert_eq!(found.version, Version::new(0, 5, 0));
+    f.cfg.current = Version::new(0, 5, 0);
+    assert!(check(&f.cfg).unwrap().is_none());
+    f.cfg.api_url = f.cfg.api_url.replace("/releases", "/missing");
+    assert!(check(&f.cfg).is_err());
+    assert_eq!(f.leftovers(), before);
+}
+
 #[test]
 fn a_tampered_package_is_never_installed() {
     let f = Fixture::new(|routes, _| {
