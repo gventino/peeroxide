@@ -208,7 +208,17 @@ impl App {
 
     /// Follows an update being looked for or installed. Runs in `logic`, for the tray's sake.
     fn poll_updates(&mut self, ctx: &egui::Context) {
-        let Some(outcome) = self.updates.as_mut().and_then(Updates::poll) else {
+        let Some(updates) = &mut self.updates else {
+            return;
+        };
+        let outcome = updates.poll();
+        if matches!(updates.state(), UpdateState::Available(_))
+            && self.update_note.as_ref().is_some_and(|note| !note.warn)
+        {
+            // "Couldn't check for updates" or "Updated to X", from the start: old news.
+            self.update_note = None;
+        }
+        let Some(outcome) = outcome else {
             return;
         };
         if let Some(note) = updates::failure(&outcome) {

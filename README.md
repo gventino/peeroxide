@@ -219,7 +219,7 @@ cargo clippy --workspace --all-targets
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs formatting, clippy and the tests on Windows, macOS and Linux on every push. It is also the only compile check of the macOS/Linux code so far.
 
-Automated tests (199) cover:
+Automated tests (211) cover:
 - the wire protocol, including malformed and oversized input and unknown codecs, for video and audio, and the fixed values of close codes, stream kinds and codecs;
 - identity persistence and fingerprint rejection;
 - real QUIC sessions on localhost: ordering, keyframe-first, stop reasons, viewer cap, version mismatch (including 0.3 peers), lagging viewers, switching, unreachable peers, which address answered;
@@ -275,6 +275,9 @@ Developer tools: `cargo run --release -p peeroxide-capture --example probe` (lis
 - [x] Mini player, two instances on one PC driven with Win32 input: minimizing shows it in the corner (repainting about 60 times a second while the main window is minimized); dragging moves it; a double-click brings Peeroxide back and hides it; minimizing again reopens it where it was left (also after a restart, from `settings.toml`); 🗙 stops watching and leaves Peeroxide minimized; the broadcaster stopping closes it. The icons render, and the main window shows the stream again at once.
 - [ ] Mini player by hand: the resize grip, the mute button, and a second monitor or a display scale other than 100%.
 - [x] Tray, two instances on one PC driven with Win32 input: closing the broadcaster keeps the viewer connected, and the menu says "1 viewer"; muting an app and **Stop broadcasting** work from the menu; closing the viewer keeps the sound and takes its CPU use from 17.6% to 0.3% of a core (test pattern, H.265); volume, mute and **Stop watching** work from the menu; opening again shows a new picture even when the shared window is still; the mini player keeps playing while the menu is open; starting the exe again opens the running copy; **Quit** ends the process and tells the viewer; a removed icon comes back; with the setting off, from Settings or `settings.toml`, there's no icon and closing quits.
+- [x] What's new: opens once for a profile from 0.6.4, shows skipped versions together, doesn't open for a new profile, and lists every version from the bottom of the left column, on the dark and light sides.
+- [x] Updating while running, on one PC with a throwaway key and a local server: nothing shows without a newer version or a server; the button appears after the next check; with nothing running it installs and restarts into one process with one icon; while broadcasting it installs, keeps the viewer connected and waits for **Restart to update**, also after the broadcast ends, and the new version doesn't start broadcasting; a tampered package is rejected with a note and the exe stays as it was. The update at start still works.
+- [ ] Updating while running through GitHub (needs a release after the first one with the button).
 - [ ] Tray by hand: how the notifications and the red dot look, restarting Explorer, Windows 10, a second monitor with another scale, and muting Discord from the menu in a real call.
 - [ ] Audio over Radmin VPN with the **Internet / VPN** preset.
 - [x] H.265 on the RX 6600 (AMD): test pattern at 60 fps with the viewer on the same PC shows "H.265 61.0 fps", nothing dropped.
