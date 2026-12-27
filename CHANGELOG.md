@@ -2,7 +2,7 @@
 
 What changed for the people using Peeroxide, newest first. The app shows this file under "What's new", so keep to its shape: a `## X.Y.Z - YYYY-MM-DD` heading for each version, then one `- ` item per change, with `**bold**` as the only formatting. Changes waiting for a release go under `## Unreleased`, which the app doesn't show.
 
-## Unreleased
+## 0.6.5 - 2026-12-27
 
 - **The tray (Windows):** closing the window keeps Peeroxide running in the taskbar's corner. If you were sharing, you still are, and the icon has a red dot; if you were watching, you keep hearing it. Right-click the icon to stop, mute apps, change the volume or quit. Settings has a switch to turn it off.
 - **Volume above 100%:** turn quiet streams up to 150%, or set your own limit in Settings, as high as you like. Each person's volume is remembered now.

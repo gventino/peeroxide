@@ -1,6 +1,6 @@
 # Roadmap
 
-Where Peeroxide stands after **0.6.4 (pre-alpha)**, and what comes next. The numbers moved twice: audio, first planned as 0.6, shipped in 0.4.0; then H.265, muting apps and the mini player shipped as 0.6.0, so privacy controls moved to 0.7, macOS and Linux to 0.8, and distribution to 0.9. Requirement IDs (FR-, NFR-, AC-) refer to [functional-requirements.md](functional-requirements.md), [non-functional-requirements.md](non-functional-requirements.md) and [abuse-cases.md](abuse-cases.md).
+Where Peeroxide stands after **0.6.5 (pre-alpha)**, and what comes next. The numbers moved twice: audio, first planned as 0.6, shipped in 0.4.0; then H.265, muting apps and the mini player shipped as 0.6.0, so privacy controls moved to 0.7, macOS and Linux to 0.8, and distribution to 0.9. Requirement IDs (FR-, NFR-, AC-) refer to [functional-requirements.md](functional-requirements.md), [non-functional-requirements.md](non-functional-requirements.md) and [abuse-cases.md](abuse-cases.md).
 
 ```mermaid
 flowchart LR
@@ -43,9 +43,9 @@ These pass automated tests, but nobody has clicked through them yet:
 - Self-update (built for 0.5): Skip; a read-only folder showing the download link; two profiles starting at once; and a real update through GitHub, which needs a release after the first one that contains the updater. Checked on one PC with a throwaway key and a local server: installing, restarting with "Updated to …", no update loop, a tampered package rejected, and opening quickly with no server.
 - H.265 (0.6.0): between two PCs on a LAN at 1080p60; the Internet / VPN preset (24 fps) over Radmin VPN; NVIDIA and Intel graphics; and a PC without a hardware H.265 encoder falling back to H.264 by itself. Checked so far: the AMD encoder (RX 6600) with the viewer on the same PC, and the fallback forced with `--codec h264`.
 - Mini player (0.6.0): the resize grip and the mute button by hand; a second monitor; display scaling other than 100%; a viewer on another PC. Checked so far with two instances on one PC and synthetic input: showing on minimize, dragging, double-click back, the remembered position, stop, and closing when the stream ends.
-- The tray (next release): how the notifications and the red dot look (the development PC has notifications turned off), restarting Explorer, Windows 10, and a second monitor with another scale. Checked so far with two instances on one PC and synthetic input; see the README's checklist.
-- Volume above 100% (next release): by ear, with a real quiet stream. Checked so far with the test tone, recorded and measured.
-- The update button (next release): a real update through GitHub, and on Linux. Checked so far on one PC with a throwaway key and a local server.
+- The tray (0.6.5): how the notifications and the red dot look (the development PC has notifications turned off), restarting Explorer, Windows 10, and a second monitor with another scale. Checked so far with two instances on one PC and synthetic input; see the README's checklist.
+- Volume above 100% (0.6.5): by ear, with a real quiet stream. Checked so far with the test tone, recorded and measured.
+- The update button (0.6.5): a real update through GitHub, and on Linux. Checked so far on one PC with a throwaway key and a local server.
 - Muting apps (0.6.0): Discord or TeamSpeak muted in a real call, with the friends in the call watching; the mixed sound over time (hours) and with many apps playing. Checked so far: the audio probe with two tones from two processes (each muted alone, both, and unmuted live), and the checklist in the app with a viewer on the same PC.
 - Audio on Windows 10 (only tested on Windows 11). Per-app capture is expected to work from 2004 (build 19041); Microsoft only documents it from build 20348.
 - Audio, item by item: the test tone matching the flashing square; volume and mute; sharing a browser window (only its sound); sharing a monitor while also watching someone (no feedback); a session over Radmin VPN. Checked so far: audio between two PCs on a LAN (by hand, before the 0.4.0 release), the whole pipeline on one machine (A/V offset about +55–64 ms, no underruns), the "not sharing audio" notice, and system loopback capture.
@@ -80,18 +80,11 @@ Goal: a solid Windows build that is pleasant to watch, and that keeps itself up 
 - **Toggle the stats overlay**, off by default for normal users · built in 0.6.2 (Settings → Show debug figures).
 - Show the broadcaster's name and ID on the video while watching.
 
-## Next release
-
-- **The tray (FR-22 to FR-24, UC-12, UC-13) · built.** On Windows, closing the window keeps Peeroxide in the tray: a broadcast goes on, and a watched stream goes on as sound only. The icon's menu stops either, shows the number of viewers, mutes apps and changes the volume. Starting Peeroxide again opens the running copy. It can be turned off in Settings.
-- **What's new (FR-25, UC-14) · built.** After an update, Peeroxide shows what changed, once. Every version's changes can be read from the bottom of the left column.
-- **Update button (FR-26, UC-15) · built.** Peeroxide also checks every 12 hours while it runs, and offers a new version with a button.
-- **Volume above 100% (FR-27, UC-16) · built.** Quiet streams can be turned up to 150%, or any limit set in Settings, without distorting. Each person's volume is remembered.
-
 ## 0.6 — H.265, muting apps and the mini player · released
 
 Goal: a sharper stream for less, sound without the echo of a voice call, and a stream that keeps playing in a corner.
 
-**0.6.0 released** with the three items below. It changes the protocol (version 3), so 0.5 and 0.4 peers get "incompatible version"; 0.5 installs update themselves when they start.
+**0.6.0 released** with H.265, muting apps and the mini player. It changes the protocol (version 3), so 0.5 and 0.4 peers get "incompatible version"; 0.5 installs update themselves when they start.
 
 **0.6.1** adds the first Linux package (`linux-x64`, built in a Debian container, glibc 2.35+), signed, and turns on the self-update for it. Nothing changes on Windows. Linux still counts as untested (see 0.8): so far it has only been started on Arch (Hyprland, Wayland).
 
@@ -101,6 +94,12 @@ Goal: a sharper stream for less, sound without the echo of a voice call, and a s
 
 **0.6.4** (Windows only; Linux stays on 0.6.1) fixes 0.6.3 closing on a normal start, contributed in #17. When the update check ended without installing anything, the main window drew with the condensed face in the same frame that loaded it, before egui had bound it. On PCs with Franklin Gothic (it comes with Microsoft Office) that panicked right after "Checking for updates…". The fonts are now installed before the first frame. No protocol change.
 
+**0.6.5** (Windows only; Linux stays on 0.6.1) keeps Peeroxide running in the tray, shows what changed after an update, looks for updates while running, and lets the volume go above 100%, in #18 to #21. No protocol change: it works with 0.6.0 to 0.6.4.
+
+- **The tray (FR-22 to FR-24, UC-12, UC-13) · built.** On Windows, closing the window keeps Peeroxide in the tray: a broadcast goes on, and a watched stream goes on as sound only. The icon's menu stops either, shows the number of viewers, mutes apps and changes the volume. Starting Peeroxide again opens the running copy. It can be turned off in Settings.
+- **What's new (FR-25, UC-14) · built.** After an update, Peeroxide shows what changed, once. Every version's changes can be read from the bottom of the left column.
+- **Update button (FR-26, UC-15) · built.** Peeroxide also checks every 12 hours while it runs, and offers a new version with a button.
+- **Volume above 100% (FR-27, UC-16) · built.** Quiet streams can be turned up to 150%, or any limit set in Settings, without distorting. Each person's volume is remembered.
 - **H.265 on the GPU, and 60 fps · built.** Broadcasts are encoded in H.265 by the graphics card (Media Foundation: the NVIDIA, AMD and Intel encoders), with H.264 on the CPU as the automatic fallback, including mid-broadcast. Viewers decode H.265 with libde265, compiled into the exe on every platform. New presets 720p60 and 1080p60; Internet / VPN goes from 20 to 24 fps. Presets are saved by id, so renaming one keeps the user's choice. Protocol version 3 (a codec byte in every video frame): 0.5 and 0.4 peers get "incompatible version" and update themselves.
 - **Mute apps in a monitor's shared sound (FR-20) · built.** A checklist of the apps playing sound; ticked ones are left out of what viewers hear, so friends in a Discord or TeamSpeak call don't hear themselves. Voice chat apps start ticked; it works live and is remembered per app. Windows allows one excluded process tree per capture, so muting switches to one capture per other app, mixed. No protocol change.
 - **Mini player (FR-21, UC-11) · built.** Like Discord's picture-in-picture: minimizing Peeroxide while watching (or "🗗 Mini player") keeps the stream in a small window on top of the others. It can be dragged and resized, reopens where it was left, and has mute, back to Peeroxide and stop watching. A deferred egui viewport, pre-created hidden and revealed from `App::logic`, because eframe runs no ui pass for a minimized window.

@@ -9,6 +9,21 @@ Requirements: Windows 10 version 2004 or newer, or Windows 11. No installation.
 Build: {commit}
 
 
+NEW IN 0.6.5
+------------
+- The tray: closing the window keeps Peeroxide running in the taskbar's
+  corner. If you were sharing, you still are, and the icon has a red dot;
+  if you were watching, you keep hearing it. Right-click the icon to stop
+  or quit. Settings -> "Keep running in the tray when closed" turns it
+  off.
+- Volume above 100%: turn quiet streams up to 150%, or set another limit
+  in Settings -> "Sound". Each person's volume is remembered.
+- Update button: Peeroxide also looks for a new version while it is
+  running, and a button under your name installs it when you click it.
+- "What's new" at the bottom left lists what changed in every version.
+- Works with 0.6.0 to 0.6.4, which update themselves when you open them.
+
+
 NEW IN 0.6.4
 ------------
 - Fixes 0.6.3 closing right after "Checking for updates..." on PCs with
