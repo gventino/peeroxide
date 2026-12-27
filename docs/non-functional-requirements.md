@@ -9,11 +9,13 @@ mindmap
       Latency
       Frame rate
       Resource efficiency
+      Background efficiency
       Audio/video sync
     Reliability
       Packet loss tolerance
       Fault isolation
       Fail-open updates
+      Always reachable
     Portability
       Single codebase
       Self-contained binaries
@@ -36,6 +38,7 @@ mindmap
 | NFR-02 | Frame Rate | The system should sustain at least 30 FPS at 1080p on typical consumer hardware from the last ~5 years, and 60 FPS at 1080p when the broadcaster has a hardware video encoder. |
 | NFR-03 | Resource Efficiency | The application should use hardware-accelerated encode/decode (e.g., NVENC, Quick Sync, VideoToolbox, VAAPI) when available, to minimize CPU load during capture, encoding, and decoding. |
 | NFR-13 | Audio/Video Synchronization | When audio is shared, it should play within about 45 ms before to 125 ms after the matching video (the detectability thresholds of ITU-R BT.1359). Sync is achieved by delaying audio, never by delaying video. |
+| NFR-16 | Background Efficiency | In the tray with nothing running, the application should use practically no CPU. While it only plays a stream's audio in the background, it should not decode the video. |
 
 ## Reliability
 
@@ -44,6 +47,7 @@ mindmap
 | NFR-04 | Packet Loss Tolerance | The video pipeline should degrade gracefully (minor visual artifacts, momentary freeze) rather than crash or hang when UDP packet loss occurs. |
 | NFR-05 | Fault Isolation | A failure or crash in one broadcaster/viewer session should not affect other unrelated sessions running on the same peer. |
 | NFR-14 | Fail-Open Updates | Checking for and installing updates must never keep the user from the installed version: when offline or on any error, startup continues within about 5 seconds, and a failed update leaves the current version intact and working. |
+| NFR-17 | Always Reachable | The main window is only hidden while a working tray icon exists to bring it back. If the taskbar restarts, the icon returns by itself. If the icon can't be created, closing the window ends the application, as it does without the tray. |
 
 ## Portability
 

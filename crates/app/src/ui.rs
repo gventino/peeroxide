@@ -26,6 +26,7 @@ use crate::mute_apps;
 use crate::settings::{Palette, Settings, ThemeChoice};
 use crate::theme::{self, Station};
 use crate::thumbs::Thumbnails;
+use crate::tray::{self, AppTray, Close};
 use crate::video::VideoView;
 use crate::viewer_state::{PeerRef, ViewerInput, ViewerState};
 
@@ -34,6 +35,11 @@ const COLUMN_WIDTH: f32 = 340.0;
 const MAX_NAME_CHARS: usize = 40;
 
 pub struct App {
+    /// First, so that quitting removes the icon before it waits for the network.
+    tray: Option<AppTray>,
+    /// The main window is hidden; only the tray icon is left.
+    in_tray: bool,
+    quitting: bool,
     ctrl: Controller,
     settings: Settings,
     dir: PathBuf,
@@ -107,10 +113,18 @@ impl App {
     ) -> anyhow::Result<Self> {
         egui_extras::install_image_loaders(&ctx);
         let thumbs = Thumbnails::new(ctx.clone());
-        let ctrl = Controller::new(identity, display_name, !settings.skip_tailscale, ctx)?;
+        let ctrl = Controller::new(
+            identity,
+            display_name,
+            !settings.skip_tailscale,
+            ctx.clone(),
+        )?;
         let video = Arc::new(Mutex::new(VideoView::default()));
         let mini = mini_player::Shared::new(video.clone(), ctrl.video.clone(), ctrl.output.clone());
         let mut app = Self {
+            tray: None,
+            in_tray: false,
+            quitting: false,
             ctrl,
             preset: settings.preset(),
             codec: args.codec.into(),
@@ -153,6 +167,7 @@ impl App {
         app.ctrl.output.set_muted(app.settings.muted);
         app.sync_lookup_contacts();
         app.refresh_sources();
+        app.apply_tray_setting(&ctx);
         if args.share_audio {
             app.settings.share_audio = true;
         }
@@ -409,6 +424,7 @@ impl App {
                     };
                     self.ctrl.stop_broadcast(reason);
                     self.viewer_count = 0;
+                    self.notify_in_tray(&format!("You're no longer sharing. {note}."));
                     self.broadcast_note = Some(note);
                 }
                 Event::AudioEnded { generation, error } => {
@@ -443,9 +459,178 @@ impl App {
                         }
                     };
                     self.apply(input);
+                    if let ViewerState::Disconnected { peer, reason } = &self.viewer {
+                        let name = tray::clean(&peer.name);
+                        self.notify_in_tray(&format!("Stopped watching {name}: {reason}"));
+                    }
                 }
             }
         }
+    }
+
+    /// Adds or removes the tray icon, as chosen in Settings.
+    fn apply_tray_setting(&mut self, ctx: &egui::Context) {
+        if !self.settings.tray() || !cfg!(windows) {
+            self.tray = None;
+            return;
+        }
+        if self.tray.is_none() {
+            let started = AppTray::start(
+                &self.dir.to_string_lossy(),
+                self.ctrl.audio_apps.clone(),
+                self.muted_apps.clone(),
+                ctx.clone(),
+            );
+            match started {
+                Ok(tray) => self.tray = Some(tray),
+                Err(e) => tracing::warn!("no tray icon: {e:#}"),
+            }
+        }
+    }
+
+    /// Something ended by itself: says so if the window, which shows it too, is closed.
+    fn notify_in_tray(&self, text: &str) {
+        if self.in_tray
+            && let Some(tray) = &self.tray
+        {
+            tray.notify(text);
+        }
+    }
+
+    fn tray_status(&self) -> tray::Status {
+        let sharing = self.ctrl.broadcast.as_ref().map(|b| tray::Sharing {
+            source: b.source_name.clone(),
+            viewers: self.viewer_count,
+            mute_apps: b
+                .audio
+                .as_ref()
+                .is_some_and(|a| matches!(a.source, AudioSource::System { .. })),
+        });
+        let watching = match &self.viewer {
+            ViewerState::Streaming {
+                broadcaster_name, ..
+            } => Some(tray::Watching {
+                name: broadcaster_name.clone(),
+                audio: self.stream_audio,
+            }),
+            _ => None,
+        };
+        tray::Status {
+            sharing,
+            watching,
+            volume: self.settings.volume.unwrap_or(100).min(100),
+            muted: self.settings.muted,
+            audio_apps: self.settings.audio_apps.clone(),
+        }
+    }
+
+    /// Carries out what was picked in the tray, handles closing the window, and keeps the icon
+    /// up to date. Runs in `logic`: a hidden or minimized window may get no `ui` pass.
+    fn update_tray(&mut self, ctx: &egui::Context) {
+        use peeroxide_tray::Event;
+        let events = self.tray.as_ref().map(AppTray::events).unwrap_or_default();
+        for event in events {
+            match event {
+                Event::Open => self.open_window(ctx),
+                Event::Lost => {
+                    self.tray = None;
+                    self.open_window(ctx);
+                }
+                Event::Action(action) => self.tray_action(ctx, action),
+            }
+        }
+        let close = ctx.input(|i| i.viewport().close_requested());
+        let icon_shown = self.tray.as_ref().is_some_and(AppTray::is_shown);
+        if close && tray::on_close(self.quitting, icon_shown) == Close::ToTray {
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::CancelClose);
+            self.close_to_tray(ctx);
+        }
+        if let Some(tray) = &self.tray {
+            tray.update(self.tray_status());
+        }
+    }
+
+    fn tray_action(&mut self, ctx: &egui::Context, action: tray::Action) {
+        tracing::info!(?action, "picked in the tray");
+        match action {
+            tray::Action::Open => self.open_window(ctx),
+            tray::Action::StopBroadcast => self.stop_broadcast(),
+            tray::Action::MuteApp { key, muted } => {
+                mute_apps::choose(&key, muted, &self.muted_apps, &mut self.settings, &self.dir)
+            }
+            tray::Action::Volume(percent) => {
+                self.set_volume(percent);
+                self.save_settings();
+            }
+            tray::Action::Muted(muted) => self.set_muted(muted),
+            tray::Action::StopWatching => self.apply(ViewerInput::StopWatching),
+            tray::Action::Quit => {
+                self.quitting = true;
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+                // The close is noticed in the next pass.
+                ctx.request_repaint_of(egui::ViewportId::ROOT);
+            }
+        }
+    }
+
+    fn close_to_tray(&mut self, ctx: &egui::Context) {
+        if self.in_tray {
+            return;
+        }
+        tracing::info!("closed to the tray");
+        self.in_tray = true;
+        let root = |cmd| ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, cmd);
+        if ctx.input(|i| i.viewport().fullscreen) == Some(true) {
+            root(egui::ViewportCommand::Fullscreen(false));
+        }
+        root(egui::ViewportCommand::Visible(false));
+        self.ctrl.set_video_paused(true);
+        if self.ctrl.broadcast.is_some() {
+            self.notify_in_tray(
+                "You're still sharing your screen. Right-click the icon in the taskbar's corner \
+                 to stop.",
+            );
+        }
+        // Lets go of the mini player, if it was up.
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+
+    /// Back from the tray, from the taskbar, or from behind other windows.
+    fn open_window(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.in_tray) {
+            tracing::info!("opened from the tray");
+            self.ctrl.set_video_paused(false);
+        }
+        for cmd in [
+            egui::ViewportCommand::Visible(true),
+            egui::ViewportCommand::Minimized(false),
+            egui::ViewportCommand::Focus,
+        ] {
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, cmd);
+        }
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+
+    fn stop_broadcast(&mut self) {
+        self.ctrl.stop_broadcast(StopReason::Stopped);
+        self.viewer_count = 0;
+    }
+
+    /// Turning the volume up from zero or changing it also unmutes. Doesn't save: a slider being
+    /// dragged calls this on every step.
+    fn set_volume(&mut self, percent: u8) {
+        self.settings.volume = Some(percent);
+        self.ctrl.output.set_volume(f32::from(percent) / 100.0);
+        if self.settings.muted && percent > 0 {
+            self.settings.muted = false;
+            self.ctrl.output.set_muted(false);
+        }
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        self.settings.muted = muted;
+        self.ctrl.output.set_muted(muted);
+        self.save_settings();
     }
 
     fn station_column(&mut self, ui: &mut egui::Ui) {
@@ -536,8 +721,7 @@ impl App {
         };
         let (name, stats_line, audio, monitor_audio, note) = signal;
         if column_key(ui, &station, "Stop broadcasting").clicked() {
-            self.ctrl.stop_broadcast(StopReason::Stopped);
-            self.viewer_count = 0;
+            self.stop_broadcast();
         }
         ui.add_space(8.0);
         ui.label(
@@ -882,20 +1066,13 @@ impl App {
                 .on_hover_text(if muted { "Unmute" } else { "Mute" })
                 .clicked()
             {
-                self.settings.muted = !muted;
-                self.ctrl.output.set_muted(!muted);
-                self.save_settings();
+                self.set_muted(!muted);
             }
             let slider = ui
                 .add(egui::Slider::new(&mut percent, 0..=100).suffix("%"))
                 .on_hover_text("Volume of this stream, on this computer only");
             if slider.changed() {
-                self.settings.volume = Some(percent);
-                self.ctrl.output.set_volume(f32::from(percent) / 100.0);
-                if muted && percent > 0 {
-                    self.settings.muted = false;
-                    self.ctrl.output.set_muted(false);
-                }
+                self.set_volume(percent);
             }
             // Save once the drag ends rather than on every step of it.
             if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
@@ -987,9 +1164,14 @@ impl App {
             broadcaster_name, ..
         } = &self.viewer
         else {
-            self.drop_mini_player(ctx, minimized);
+            self.drop_mini_player(ctx, minimized && !self.in_tray);
             return;
         };
+        if self.in_tray {
+            // Only the sound goes on.
+            self.drop_mini_player(ctx, false);
+            return;
+        }
         self.mini.set_stream(broadcaster_name, self.stream_audio);
         let rect = match self.mini_rect {
             Some(rect) => rect,
@@ -1008,7 +1190,7 @@ impl App {
                     .insert(mini_player::placement(monitor, saved))
             }
         };
-        let visible = mini_player::wanted(true, minimized);
+        let visible = mini_player::wanted(true, minimized, self.in_tray);
         self.set_mini_visible(visible);
         mini_player::show(ctx, &self.mini, rect, visible);
     }
@@ -1532,6 +1714,28 @@ impl App {
                     self.save_settings();
                     self.ctrl.set_tailscale(tailscale);
                 }
+                if cfg!(windows) {
+                    ui.add_space(12.0);
+                    section_label(ui, &station, "Window");
+                    let mut keep = self.settings.tray();
+                    if ui
+                        .checkbox(
+                            &mut keep,
+                            RichText::new("Keep running in the tray when closed")
+                                .color(station.body),
+                        )
+                        .on_hover_text(
+                            "Closing the window leaves Peeroxide in the taskbar's corner, still \
+                             sharing or playing. Quit from its icon there. When off, closing \
+                             quits.",
+                        )
+                        .changed()
+                    {
+                        self.settings.tray = Some(keep);
+                        self.save_settings();
+                        self.apply_tray_setting(ctx);
+                    }
+                }
                 ui.add_space(12.0);
                 section_label(ui, &station, "Mini player");
                 let placed = self.settings.mini_player.is_some();
@@ -1690,16 +1894,19 @@ impl App {
 }
 
 impl eframe::App for App {
-    /// Also runs while the main window is minimized, when `ui` doesn't: that's when the mini
-    /// player has to appear.
+    /// Also runs while the main window is minimized or in the tray, when `ui` may not: what
+    /// happens then (viewers coming and going, a stream ending) is handled here, and it's when
+    /// the mini player has to appear.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.thumbs.poll();
+        self.handle_events();
+        self.update_tray(ctx);
         let minimized = ctx.input(|i| i.viewport().minimized) == Some(true);
-        if !minimized {
+        let streaming = matches!(self.viewer, ViewerState::Streaming { .. });
+        if !mini_player::wanted(streaming, minimized, self.in_tray) {
             return;
         }
-        let streaming = matches!(self.viewer, ViewerState::Streaming { .. });
-        if streaming && self.mini_rect.is_some() && !self.mini_visible {
+        if self.mini_rect.is_some() && !self.mini_visible {
             mini_player::reveal(ctx);
             self.set_mini_visible(true);
         }
@@ -1711,17 +1918,15 @@ impl eframe::App for App {
         if std::mem::take(&mut self.autostart) {
             self.start_broadcast();
         }
-        self.handle_events();
-        if self.ctrl.broadcast.is_some() || self.ctrl.watching.is_some() {
-            ui.ctx().request_repaint_after(Duration::from_millis(500));
-        }
-
         let ctx = ui.ctx().clone();
         let minimized = ctx.input(|i| i.viewport().minimized) == Some(true);
         self.update_mini_player(&ctx, minimized);
-        if minimized {
+        if minimized || self.in_tray {
             // Nobody sees the main window; the mini player (if any) shows the stream.
             return;
+        }
+        if self.ctrl.broadcast.is_some() || self.ctrl.watching.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
         }
         let fullscreen = ctx.input(|i| i.viewport().fullscreen) == Some(true);
         if fullscreen && matches!(self.viewer, ViewerState::Streaming { .. }) {

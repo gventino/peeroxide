@@ -58,6 +58,11 @@ impl VideoOffset {
         Some(self.0.load(Ordering::Relaxed)).filter(|v| *v != Self::NONE)
     }
 
+    /// No video is being shown: the audio keeps its own pace.
+    fn clear(&self) {
+        self.0.store(Self::NONE, Ordering::Relaxed);
+    }
+
     fn record(&self, capture_time_us: u64) {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -82,6 +87,9 @@ pub struct DecoderPipeline {
     tx: Option<SyncSender<VideoFrame>>,
     waiting_for_keyframe: bool,
     resync: Arc<AtomicBool>,
+    /// While set, nobody sees the video and nothing is decoded.
+    paused: Arc<AtomicBool>,
+    was_paused: bool,
     need_keyframe: Callback,
     pub stats: Arc<Mutex<DecoderStats>>,
     pub video_offset: Arc<VideoOffset>,
@@ -89,7 +97,12 @@ pub struct DecoderPipeline {
 }
 
 impl DecoderPipeline {
-    pub fn start(output: Arc<VideoSlot>, on_frame: Callback, need_keyframe: Callback) -> Self {
+    pub fn start(
+        output: Arc<VideoSlot>,
+        paused: Arc<AtomicBool>,
+        on_frame: Callback,
+        need_keyframe: Callback,
+    ) -> Self {
         let (tx, rx) = mpsc::sync_channel::<VideoFrame>(QUEUE);
         let stats = Arc::new(Mutex::new(DecoderStats::default()));
         let resync = Arc::new(AtomicBool::new(false));
@@ -99,12 +112,18 @@ impl DecoderPipeline {
             .spawn({
                 let stats = stats.clone();
                 let resync = resync.clone();
+                let paused = paused.clone();
                 let video_offset = video_offset.clone();
                 let need_keyframe = need_keyframe.clone();
                 move || {
                     // Made for the codec of the first frame, and again whenever it changes.
                     let mut decoder: Option<(Codec, Box<dyn VideoDecoder>)> = None;
                     for packet in rx {
+                        if paused.load(Ordering::Relaxed) {
+                            // Skipping it breaks the chain up to the next keyframe.
+                            resync.store(true, Ordering::Relaxed);
+                            continue;
+                        }
                         let codec = match packet.codec {
                             VideoCodec::H264 => Codec::H264,
                             VideoCodec::H265 => Codec::H265,
@@ -151,6 +170,8 @@ impl DecoderPipeline {
             tx: Some(tx),
             waiting_for_keyframe: true,
             resync,
+            paused,
+            was_paused: false,
             need_keyframe,
             stats,
             video_offset,
@@ -159,7 +180,19 @@ impl DecoderPipeline {
     }
 
     /// Queues a packet. Never blocks: on overflow or after a decode error, drops until the next keyframe.
+    /// While paused, drops everything.
     pub fn push(&mut self, packet: VideoFrame) {
+        if self.paused.load(Ordering::Relaxed) {
+            self.waiting_for_keyframe = true;
+            self.was_paused = true;
+            self.video_offset.clear();
+            return;
+        }
+        if std::mem::take(&mut self.was_paused) && !packet.keyframe {
+            // Whoever ended the pause asked for a keyframe already; this covers one that was
+            // sent just before the pause ended.
+            (self.need_keyframe)();
+        }
         if self.resync.swap(false, Ordering::Relaxed) {
             self.waiting_for_keyframe = true;
         }
@@ -239,6 +272,7 @@ mod tests {
         let shown = Arc::new(AtomicUsize::new(0));
         let mut pipeline = DecoderPipeline::start(
             slot.clone(),
+            Arc::default(),
             {
                 let shown = shown.clone();
                 Arc::new(move || {
@@ -293,5 +327,44 @@ mod tests {
         assert_eq!(s.codec, Some(Codec::H265));
         let image = slot.take().expect("a picture");
         assert_eq!(image.size, [320, 180]);
+    }
+
+    /// Closed to the tray, only the sound goes on (NFR-16). Opening it again starts at a
+    /// keyframe, which is asked for.
+    #[test]
+    fn decodes_nothing_while_paused_and_resumes_at_a_keyframe() {
+        let shown = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let paused = Arc::new(AtomicBool::new(false));
+        let count = |n: &Arc<AtomicUsize>| -> Callback {
+            let n = n.clone();
+            Arc::new(move || {
+                n.fetch_add(1, Ordering::Relaxed);
+            })
+        };
+        let mut pipeline =
+            DecoderPipeline::start(Arc::default(), paused.clone(), count(&shown), count(&asked));
+        let units = h265_units();
+        let mut push = |i: usize| {
+            let (keyframe, data) = &units[i];
+            pipeline.push(frame(i as u64, VideoCodec::H265, *keyframe, data.clone()));
+            std::thread::sleep(Duration::from_millis(20));
+            pipeline.video_offset.get().is_some()
+        };
+        let keyframe = (1..units.len()).find(|&i| units[i].0).unwrap();
+
+        assert!((0..3).all(&mut push), "the audio follows the video");
+        paused.store(true, Ordering::Relaxed);
+        assert!(!(3..6).any(&mut push), "the audio is on its own");
+        assert_eq!(shown.load(Ordering::Relaxed), 3);
+
+        paused.store(false, Ordering::Relaxed);
+        push(6);
+        push(7);
+        assert_eq!(asked.load(Ordering::Relaxed), 1, "asked once");
+        assert_eq!(shown.load(Ordering::Relaxed), 3, "nothing without one");
+        push(keyframe);
+        drop(pipeline);
+        assert_eq!(shown.load(Ordering::Relaxed), 4);
     }
 }

@@ -21,6 +21,7 @@ peeroxide-capture = { path = "../capture" }
 peeroxide-codec = { path = "../codec" }
 peeroxide-discovery = { path = "../discovery" }
 peeroxide-net = { path = "../net" }
+peeroxide-tray = { path = "../tray" }
 peeroxide-update = { path = "../update" }
 rayon = "1.12"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -38,9 +38,10 @@ pub fn id() -> ViewportId {
     ViewportId::from_hash_of("peeroxide-mini-player")
 }
 
-/// The mini player is up while a stream is showing and the main window is minimized.
-pub fn wanted(streaming: bool, minimized: bool) -> bool {
-    streaming && minimized
+/// The mini player is up while a stream is showing and the main window is minimized, unless
+/// Peeroxide was closed to the tray: then only the sound goes on (UC-13).
+pub fn wanted(streaming: bool, minimized: bool, in_tray: bool) -> bool {
+    streaming && minimized && !in_tray
 }
 
 /// Where the mini player opens: where it was left, if that is entirely on `monitor` (points,
@@ -270,10 +271,14 @@ mod tests {
 
     #[test]
     fn only_while_streaming_and_minimized() {
-        assert!(wanted(true, true));
-        assert!(!wanted(true, false), "the main window shows the stream");
-        assert!(!wanted(false, true), "nothing to show");
-        assert!(!wanted(false, false));
+        assert!(wanted(true, true, false));
+        assert!(
+            !wanted(true, false, false),
+            "the main window shows the stream"
+        );
+        assert!(!wanted(false, true, false), "nothing to show");
+        assert!(!wanted(false, false, false));
+        assert!(!wanted(true, true, true), "closed: only the sound goes on");
     }
 
     #[test]

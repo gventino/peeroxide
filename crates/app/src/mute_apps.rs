@@ -120,12 +120,17 @@ pub fn ui(
             }
         });
     if let Some((key, value)) = changed {
-        tracing::info!(app = %key, muted = value, "mute choice changed");
-        muted.set(&key, value);
-        settings.audio_apps = muted.choices();
-        if let Err(e) = settings.save(dir) {
-            tracing::warn!("could not save settings: {e:#}");
-        }
+        choose(&key, value, muted, settings, dir);
+    }
+}
+
+/// Mutes or unmutes an app, for a running broadcast too, and remembers it.
+pub fn choose(key: &str, value: bool, muted: &MutedApps, settings: &mut Settings, dir: &Path) {
+    tracing::info!(app = %key, muted = value, "mute choice changed");
+    muted.set(key, value);
+    settings.audio_apps = muted.choices();
+    if let Err(e) = settings.save(dir) {
+        tracing::warn!("could not save settings: {e:#}");
     }
 }
 

@@ -104,6 +104,9 @@ pub struct Settings {
     /// Don't ask the devices of this computer's tailnet whether they broadcast. False (they are
     /// asked) unless turned off in Settings or in this file.
     pub skip_tailscale: bool,
+    /// Keep running in the tray when the window is closed (Windows). On unless turned off in
+    /// Settings or in this file.
+    pub tray: Option<bool>,
 }
 
 impl Settings {
@@ -125,6 +128,10 @@ impl Settings {
     /// Playback volume as 0.0–1.0.
     pub fn volume(&self) -> f32 {
         f32::from(self.volume.unwrap_or(100).min(100)) / 100.0
+    }
+
+    pub fn tray(&self) -> bool {
+        self.tray.unwrap_or(true)
     }
 
     pub fn preset(&self) -> Preset {
@@ -157,11 +164,13 @@ mod tests {
             palette: Palette::Kanagawa,
             show_stats: true,
             skip_tailscale: true,
+            tray: Some(false),
         };
         s.save(dir.path()).unwrap();
         let loaded = Settings::load(dir.path());
         assert_eq!(loaded, s);
         assert_eq!(loaded.preset(), Preset::P720);
+        assert!(!loaded.tray());
 
         std::fs::write(dir.path().join(FILE), "not = [valid").unwrap();
         assert_eq!(Settings::load(dir.path()), Settings::default());
@@ -189,6 +198,7 @@ mod tests {
         assert_eq!(s.palette, Palette::Station);
         assert!(!s.show_stats, "the debug figures stay hidden");
         assert!(!s.skip_tailscale, "the tailnet is asked");
+        assert!(s.tray(), "closing keeps it in the tray");
         assert_eq!(s.volume(), 1.0);
         let loud = Settings {
             volume: Some(250),

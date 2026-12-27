@@ -6,6 +6,8 @@ This document analyzes threats against Peeroxide using the **STRIDE** framework:
 flowchart LR
     S["Spoofing"] --> AC01["AC-01 Rogue Broadcaster<br/>Impersonation"]
     S --> AC02["AC-02 Viewer<br/>Impersonation"]
+    S --> AC16["AC-16 Misleading Names<br/>in the Tray"]
+    S --> AC17["AC-17 Local Tray<br/>Message Abuse"]
 
     T["Tampering"] --> AC03["AC-03 Stream<br/>Injection / Modification"]
     T --> AC12["AC-12 Malicious<br/>Update"]
@@ -16,6 +18,7 @@ flowchart LR
     I --> AC06["AC-06 Broadcaster<br/>List Enumeration"]
     I --> AC11["AC-11 Unintended<br/>Audio Disclosure"]
     I --> AC13["AC-13 Update Check<br/>Exposure"]
+    I --> AC15["AC-15 Unnoticed<br/>Broadcast"]
 
     D["Denial of<br/>Service"] --> AC07["AC-07 UDP Flood on<br/>Stream Port"]
     D --> AC08["AC-08 Fake mDNS<br/>Announcement Flood"]
@@ -43,6 +46,9 @@ flowchart LR
 | AC-12 | Tampering / Elevation of Privilege | Malicious Update | The app installs new versions of itself automatically, so whoever can make it accept a fake update runs code on every tester's computer. Routes: a hijacked GitHub account or replaced release file, a man-in-the-middle on the download (e.g. a hostile Wi-Fi network, or HTTPS interception), a genuine but *older* signed package passed off as the new one (replay/downgrade), or a crafted archive that writes outside the app folder. | FR-17 (Automatic Updates), NFR-15 (Update Authenticity) | Sign every release package with a minisign (Ed25519) key that never leaves the maintainer's machine; ship the public key inside the app and refuse anything without a valid signature, so even a compromised GitHub account can't push code. Make the signed comment name the exact package file, and only accept strictly newer versions, which blocks replays and downgrades. Download over HTTPS with certificate validation; cap response and download sizes; verify before extracting anything; extract only the one expected executable, never paths outside the folder. Log every update and failed verification (AC-04). |
 | AC-13 | Information Disclosure | Update Check Exposure | Each start contacts GitHub, which learns the user's IP address, that they run Peeroxide, and its version (User-Agent). On a VPN like Radmin this is the user's real internet address, not the VPN one. | FR-17 (Automatic Updates) | Send nothing else (no identity, name, peers or settings); one request per start; allow turning it off with `--no-update`. Document the check in the README. |
 | AC-14 | Denial of Service / Information Disclosure | Lookup Reflection | While broadcasting, a peer answers anyone who asks on UDP 47123 (so that viewers on a tailnet or a VPN without multicast can find it). An attacker could forge a victim's address on many questions to have broadcasters flood the victim, or ask to learn the broadcaster's name, ID and video port, like an mDNS listener (AC-06). | FR-01 (Peer Discovery) | Pad every question to 160 bytes and keep answers shorter, so there is no amplification; answer only while broadcasting; keep no state per asker. The answer holds nothing that the broadcast port and mDNS don't already reveal, and watching still verifies the ID. Viewers' questions carry nothing about them. |
+| AC-15 | Information Disclosure | Unnoticed Broadcast | Closing the window used to end a broadcast. With the tray (FR-22) it goes on, so a broadcaster who closes Peeroxide believing they stopped keeps showing their screen, and possibly their sound, to everyone watching. | FR-22 (System Tray), FR-04 (Stop Broadcast) | Say so with a Windows notification every time the window is closed during a broadcast; mark the tray icon with a red dot for as long as the broadcast lasts, and name it with the number of viewers in its tooltip; keep "Stop broadcasting" one click away in the tray menu. Capture still pauses while nobody watches. Let the user turn the tray off. |
+| AC-16 | Spoofing | Misleading Names in the Tray | A broadcaster picks their own name, and the tray shows it in a menu and in Windows notifications, outside Peeroxide's window. A crafted name could imitate a system message ("Windows Security: ..."), fake extra menu entries, or fill the screen. | FR-22 (System Tray) | Notifications always carry a fixed title and wording written by the application, with the name only inside a sentence. Strip control and text-direction characters, cut names to a short length, and escape what the menu would interpret (`&`). Names never become clickable entries. |
+| AC-17 | Spoofing / Denial of Service | Local Tray Message Abuse | Another program running as the same user can send window messages to the tray's hidden window, or create a window that passes for a running Peeroxide so that new copies hand over to it and exit (FR-24). | FR-22 (System Tray), FR-24 (Single Running Copy) | Messages from outside can only *open* the window: menu choices are read from the menu call itself, never from a message, so no program can stop a broadcast, unmute an application or quit this way. A new copy only exits after the running one answers correctly within a short time; otherwise it opens normally. A program that already runs as the user could end Peeroxide anyway, so nothing beyond that is attempted. |
 
 ## Representative Attack Scenario (AC-01 + AC-03)
 

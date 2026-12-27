@@ -276,6 +276,13 @@ fn relaunch_args(original: impl Iterator<Item = OsString>, version: &Version) ->
 }
 
 impl eframe::App for Launcher {
+    /// Also runs while the window is minimized or hidden, when `ui` may not.
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if let Phase::Main(app) = &mut self.phase {
+            app.logic(ctx, frame);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.poll();
         let mut skip = false;

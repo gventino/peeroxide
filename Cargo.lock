@@ -3513,6 +3513,7 @@ dependencies = [
  "peeroxide-codec",
  "peeroxide-discovery",
  "peeroxide-net",
+ "peeroxide-tray",
  "peeroxide-update",
  "rayon",
  "serde",
@@ -3602,6 +3603,15 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "peeroxide-tray"
+version = "0.6.4"
+dependencies = [
+ "anyhow",
+ "tracing",
+ "windows 0.62.2",
 ]
 
 [[package]]

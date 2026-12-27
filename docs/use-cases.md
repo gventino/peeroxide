@@ -27,6 +27,8 @@ flowchart LR
     UC9["UC-09<br/>Update on Start"]
     UC10["UC-10<br/>Watch in Fullscreen"]
     UC11["UC-11<br/>Watch in the Mini Player"]
+    UC12["UC-12<br/>Keep Peeroxide in the Tray"]
+    UC13["UC-13<br/>Listen in the Background"]
     User(["Any user"])
 
     Broadcaster --> UC2
@@ -40,6 +42,8 @@ flowchart LR
     Viewer --> UC10
     Viewer --> UC11
     User --> UC9
+    User --> UC12
+    Viewer --> UC13
 
     UC3 -.includes.-> UC1
     UC4 -.includes.-> UC3
@@ -48,6 +52,8 @@ flowchart LR
     UC8 -.extends.-> UC3
     UC10 -.extends.-> UC3
     UC11 -.extends.-> UC3
+    UC13 -.extends.-> UC3
+    UC13 -.extends.-> UC12
 ```
 
 ## UC-01 — Discover Broadcasters
@@ -148,7 +154,7 @@ sequenceDiagram
 - **Actor:** Broadcaster
 - **Preconditions:** The broadcaster has an active broadcast (UC-02).
 - **Main flow:**
-  1. The user stops the broadcast.
+  1. The user stops the broadcast, in the window or from the tray menu (UC-12).
   2. The app stops capture/encoding and withdraws its mDNS announcement.
   3. The app closes all active viewer connections, sending a termination notice to each.
 - **Postconditions:** The peer no longer appears in any viewer's broadcaster list; all its former viewers are notified (triggers UC-06 for each viewer).
@@ -161,6 +167,7 @@ sequenceDiagram
   1. The viewer's app detects the disconnection (explicit termination notice, or a stream/heartbeat timeout).
   2. The app tears down the local decode/render pipeline.
   3. The UI shows a "Disconnected" status and returns the viewer to the broadcaster list (UC-01).
+- **Alternate flow — in the tray:** if the window is closed (UC-12, UC-13), a Windows notification says that the stream ended and why.
 - **Postconditions:** The viewer is not left in a stuck or ambiguous state after losing a stream.
 
 ### Viewer connection state (applies to UC-03, UC-04, UC-06)
@@ -218,6 +225,7 @@ flowchart TD
   1. The viewer moves the volume slider (0–100%) or toggles mute.
   2. The change applies immediately to what this viewer hears.
   3. The volume and mute state are remembered across sessions and broadcasters.
+- **Alternate flow — from the tray (UC-12):** the viewer picks a level (100, 75, 50, 25 or 10%) or Mute in the tray menu's Volume entry. It is the same setting.
 - **Postconditions:** The stream plays at the chosen volume. Nothing changes for the broadcaster or for other viewers.
 - **Exceptions:**
   - If the broadcaster isn't sharing audio (UC-07 alternate flow), the volume controls are replaced by a "The broadcaster isn't sharing audio" note.
@@ -282,6 +290,7 @@ stateDiagram-v2
   2. The stream keeps playing in a small window that stays on top of the others: in the bottom-right corner the first time, and where the viewer left it afterwards. Sound keeps playing as before.
   3. The viewer may drag it elsewhere or resize it. Moving the mouse over it shows the broadcaster's name, mute (UC-08), "back to Peeroxide" and "stop watching".
   4. The viewer double-clicks the video, clicks "back to Peeroxide", or restores Peeroxide from the taskbar. The mini player closes and the main window shows the stream again.
+- **Alternate flow — close to the tray:** the viewer closes Peeroxide's taskbar button instead of restoring it. The mini player closes and only the sound goes on (UC-13).
 - **Alternate flow — stop from the mini player:** the viewer clicks "stop watching" (or closes the mini player with Alt+F4). The session ends (like "Stop watching" in UC-03) and Peeroxide stays minimized.
 - **Postconditions:** The stream plays throughout; nothing changes for the broadcaster. The mini player's position and size are remembered.
 - **Exceptions:**
@@ -295,3 +304,51 @@ flowchart TD
     M -- "'Stop watching' or Alt+F4" --> I["Not watching<br/>(Peeroxide stays minimized)"]
     M -- "Stream ends (UC-06)" --> E["Mini player closes<br/>Peeroxide flashes in the taskbar"]
 ```
+
+## UC-12 — Keep Peeroxide in the Tray
+
+- **Actor:** Any user (Windows).
+- **Preconditions:** The main window is open and the tray is on (Settings → "Keep running in the tray when closed", on by default).
+- **Main flow:**
+  1. The user closes the main window (✕ or Alt+F4).
+  2. The window and its taskbar button disappear. Peeroxide keeps running, with its icon in the notification area; a broadcast or a watched stream goes on.
+  3. If the user is broadcasting, a Windows notification says that the screen is still being shared, and the icon carries a red dot (AC-15).
+  4. The user clicks the icon, picks "Open Peeroxide" in its menu, or starts Peeroxide again (FR-24). The same window returns.
+- **Alternate flow — tray menu:** the user right-clicks the icon. Besides "Open Peeroxide" and "Quit Peeroxide", the menu shows only what applies:
+  - while broadcasting: what is shared and the number of viewers, the "Mute apps" checklist (when a monitor's audio is shared, UC-07), and "Stop broadcasting" (UC-05);
+  - while watching: who, the volume (when they share audio, UC-08), and "Stop watching".
+- **Alternate flow — quit:** the user picks "Quit Peeroxide". Broadcasts and sessions end as in UC-05, and the application exits.
+- **Alternate flow — tray off:** closing the window ends the application, and there is no icon.
+- **Postconditions:** Whatever was running still is, unless the user stopped it or quit.
+- **Exceptions:**
+  - If the tray icon doesn't exist (Windows refused it), closing ends the application, so it is never left running out of reach (NFR-17).
+  - If Windows' taskbar restarts, the icon returns by itself.
+  - If the broadcast ends by itself while the window is closed (the shared window was closed, capture failed), a notification says why.
+- **Business rule:** Minimizing is not closing: the application stays in the taskbar, with the mini player while watching (UC-11).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: app starts
+    Open --> Minimized: minimize
+    Minimized --> Open: restore
+    Open --> Tray: close (tray on)
+    Minimized --> Tray: close from the taskbar (tray on)
+    Tray --> Open: icon, "Open Peeroxide", or starting it again
+    Open --> [*]: close (tray off, or no icon)
+    Tray --> [*]: "Quit Peeroxide"
+    Open --> [*]: "Quit Peeroxide"
+```
+
+## UC-13 — Listen in the Background
+
+- **Actor:** Viewer (Windows).
+- **Preconditions:** The viewer is watching a broadcaster (UC-03) and the tray is on (UC-12).
+- **Main flow:**
+  1. The viewer closes the main window.
+  2. The sound keeps playing. No mini player appears, and the video isn't decoded any more (NFR-16).
+  3. From the tray menu, the viewer changes the volume, mutes, or stops watching.
+  4. The viewer opens Peeroxide again, and the current picture appears within a moment.
+- **Postconditions:** The session never stopped; the broadcaster still counts this viewer.
+- **Exceptions:**
+  - If the broadcaster isn't sharing audio, the session goes on in silence, and the menu has no volume entry.
+  - If the stream ends, a notification says so (UC-06), and the reason is still in the window when it is opened.

@@ -127,6 +127,7 @@ pub struct Broadcast {
 
 pub struct Watching {
     _session: SessionHandle,
+    request_keyframe: Arc<dyn Fn() + Send + Sync>,
     pub decoder_stats: Arc<Mutex<DecoderStats>>,
     pub audio_stats: Arc<Mutex<AudioReceiverStats>>,
 }
@@ -148,9 +149,11 @@ pub struct Controller {
     pub discovery_error: Option<String>,
     lookup: Option<Lookup>,
     /// The apps playing sound, for the "Mute apps" checklist.
-    pub audio_apps: AppList,
+    pub audio_apps: Arc<AppList>,
     /// Whether the mini player is open, so new frames repaint it too.
     pub mini_open: Arc<AtomicBool>,
+    /// Set while Peeroxide is in the tray, where nobody sees the video.
+    video_paused: Arc<AtomicBool>,
     generation: u64,
 }
 
@@ -173,10 +176,10 @@ impl Controller {
             ViewerClient::new()?
         };
         let (events_tx, events) = channel();
-        let audio_apps = AppList::start({
+        let audio_apps = Arc::new(AppList::start({
             let ctx = ctx.clone();
             move || ctx.request_repaint()
-        });
+        }));
         let mut ctrl = Self {
             rt,
             identity,
@@ -194,6 +197,7 @@ impl Controller {
             lookup: None,
             audio_apps,
             mini_open: Arc::default(),
+            video_paused: Arc::default(),
             generation: 0,
         };
         ctrl.start_discovery();
@@ -441,7 +445,12 @@ impl Controller {
                 }
             })
         };
-        let mut decoder = DecoderPipeline::start(self.video.clone(), repaint, need_keyframe);
+        let mut decoder = DecoderPipeline::start(
+            self.video.clone(),
+            self.video_paused.clone(),
+            repaint,
+            need_keyframe.clone(),
+        );
         let decoder_stats = decoder.stats.clone();
         // Both pipelines live inside the session's callbacks and end with it.
         let audio = AudioReceiver::start(self.output.clone(), decoder.video_offset.clone());
@@ -461,10 +470,23 @@ impl Controller {
         let id = session.id();
         self.watching = Some(Watching {
             _session: session,
+            request_keyframe: need_keyframe,
             decoder_stats,
             audio_stats,
         });
         id
+    }
+
+    /// Stops or resumes decoding the watched video; the sound goes on either way. Resuming asks
+    /// for a whole picture, which a still screen on the other side wouldn't send by itself.
+    pub fn set_video_paused(&self, paused: bool) {
+        let was = self.video_paused.swap(paused, Ordering::Relaxed);
+        if was
+            && !paused
+            && let Some(w) = &self.watching
+        {
+            (w.request_keyframe)();
+        }
     }
 
     pub fn stop_watching(&mut self) {
