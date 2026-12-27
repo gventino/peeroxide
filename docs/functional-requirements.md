@@ -62,6 +62,7 @@ Each broadcaster streams independently to whichever viewers are currently connec
 | FR-23 | Background Listening | Closing the main window while watching shall keep the stream's audio playing, without a mini player. Opening the application again shows the stream again. | Medium |
 | FR-24 | Single Running Copy | Starting the application while it is already running with the same profile shall bring the running copy to the front instead of starting another one. | Medium |
 | FR-25 | What's New | The first time a new version is opened, the application shall show what changed since the version used before. The changes in every version shall be available at any time from the main window. | Low |
+| FR-26 | Update While Running | While running, the application shall check for a newer released version every 12 hours and, only if one exists, offer it with a button in the main window (and in the tray menu). Nothing is downloaded until the user asks for it. | Medium |
 
 ## Traceability Notes
 
@@ -76,4 +77,5 @@ Each broadcaster streams independently to whichever viewers are currently connec
 - FR-22 to FR-24 go together. Minimizing still leaves the application in the taskbar (with the mini player while watching); only closing sends it to the tray. Once closing no longer ends the application, people start it again to get it back, which is why FR-24 exists. A start that asks for something specific (`--broadcast`, `--watch`, `--connect`) still opens its own copy. All three are Windows-only for now; elsewhere, closing the window ends the application.
 - FR-22 and AC-15: closing the window no longer stops a broadcast, so the application has to make it obvious that it is still sharing.
 - FR-25 complements FR-17: updates install themselves, so without it people never learn what changed. The text ships inside the application (`CHANGELOG.md`), so it is signed with it (AC-12), works offline, and adds no network access (AC-13).
+- FR-26 completes FR-17: with the tray (FR-22), Peeroxide can run for weeks without starting, so the check at start alone would leave people on old versions. It never interrupts: the restart waits for the user while they broadcast or watch. See UC-15.
 - Current status of FR-14: audio capture exists for Windows (10 2004+ and 11) only. macOS and Linux broadcasters can't share audio yet (planned for 0.8, see the roadmap), but viewers on any platform can play audio from a Windows broadcaster, which keeps FR-13 intact.

@@ -69,6 +69,8 @@ UPDATES
 - Every time you open Peeroxide it checks for a new version. If there is
   one, it downloads it, installs it and restarts by itself; you only see a
   progress bar for a few seconds. Click "Skip" to open right away instead.
+- While it is running it looks again every 12 hours. If there is a new
+  version, an "Update to ..." button appears under your name.
 - Only updates signed by the Peeroxide publisher are installed.
 - No internet? The app opens normally after a few seconds.
 

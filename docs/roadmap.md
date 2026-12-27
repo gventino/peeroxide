@@ -82,6 +82,7 @@ Goal: a solid Windows build that is pleasant to watch, and that keeps itself up 
 
 - **The tray (FR-22 to FR-24, UC-12, UC-13) · built.** On Windows, closing the window keeps Peeroxide in the tray: a broadcast goes on, and a watched stream goes on as sound only. The icon's menu stops either, shows the number of viewers, mutes apps and changes the volume. Starting Peeroxide again opens the running copy. It can be turned off in Settings.
 - **What's new (FR-25, UC-14) · built.** After an update, Peeroxide shows what changed, once. Every version's changes can be read from the bottom of the left column.
+- **Update button (FR-26, UC-15) · built.** Peeroxide also checks every 12 hours while it runs, and offers a new version with a button.
 
 ## 0.6 — H.265, muting apps and the mini player · released
 

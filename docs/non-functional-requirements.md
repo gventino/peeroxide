@@ -46,7 +46,7 @@ mindmap
 |----|-------------|-------------|
 | NFR-04 | Packet Loss Tolerance | The video pipeline should degrade gracefully (minor visual artifacts, momentary freeze) rather than crash or hang when UDP packet loss occurs. |
 | NFR-05 | Fault Isolation | A failure or crash in one broadcaster/viewer session should not affect other unrelated sessions running on the same peer. |
-| NFR-14 | Fail-Open Updates | Checking for and installing updates must never keep the user from the installed version: when offline or on any error, startup continues within about 5 seconds, and a failed update leaves the current version intact and working. |
+| NFR-14 | Fail-Open Updates | Checking for and installing updates must never keep the user from the installed version: when offline or on any error, startup continues within about 5 seconds, and a failed update leaves the current version intact and working. A check while running (FR-26) that fails stays silent and is repeated an hour later, and a session in progress is never interrupted to restart. |
 | NFR-17 | Always Reachable | The main window is only hidden while a working tray icon exists to bring it back. If the taskbar restarts, the icon returns by itself. If the icon can't be created, closing the window ends the application, as it does without the tray. |
 
 ## Portability
