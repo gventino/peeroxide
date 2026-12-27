@@ -2,7 +2,7 @@
 //! while the checklist is on screen.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,9 @@ struct Shared {
     /// When the list was last asked for.
     shown: Mutex<Option<Instant>>,
     stop: AtomicBool,
+    /// How many times the list was refreshed (or failed to).
+    refreshes: Mutex<u64>,
+    refreshed: Condvar,
 }
 
 impl Shared {
@@ -57,6 +60,8 @@ impl AppList {
                                 }
                                 Err(e) => tracing::debug!("could not list audio apps: {e:#}"),
                             }
+                            *shared.refreshes.lock().unwrap() += 1;
+                            shared.refreshed.notify_all();
                         }
                         let _ = woken.recv_timeout(REFRESH);
                     }
@@ -78,6 +83,21 @@ impl AppList {
         if newly_shown {
             let _ = self.wake.try_send(());
         }
+        self.shared.apps.lock().unwrap().clone()
+    }
+
+    /// The list as it is now, for the tray's menu, which can't change once open. Blocks until
+    /// it is refreshed; after `within`, the last known list has to do.
+    pub fn refreshed(&self, within: Duration) -> Vec<AudioApp> {
+        let refreshes = self.shared.refreshes.lock().unwrap();
+        let before = *refreshes;
+        *self.shared.shown.lock().unwrap() = Some(Instant::now());
+        let _ = self.wake.try_send(());
+        drop(
+            self.shared
+                .refreshed
+                .wait_timeout_while(refreshes, within, |n| *n == before),
+        );
         self.shared.apps.lock().unwrap().clone()
     }
 }

@@ -16,6 +16,7 @@ mod settings;
 mod stats;
 mod theme;
 mod thumbs;
+mod tray;
 mod ui;
 mod video;
 mod viewer_state;
@@ -209,6 +210,13 @@ fn main() -> eframe::Result {
         _ => Ok(false),
     };
     let dir = data_dir(args.profile.as_deref());
+    // Closed to the tray, or behind other windows: bring that copy back instead (FR-24). Asking
+    // for something specific still opens a copy of its own.
+    let specific = args.broadcast.is_some() || args.watch.is_some() || args.connect.is_some();
+    if !specific && peeroxide_tray::activate_running(&dir.to_string_lossy()) {
+        println!("Peeroxide is already running; opened its window.");
+        return Ok(());
+    }
     let _log_guard = init_logging(&dir);
     size_rayon_pool();
     match migrated {
