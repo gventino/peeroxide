@@ -142,6 +142,19 @@ WATCHING
   connect if the ID is faked).
 
 
+CLOSING THE WINDOW
+------------------
+- Closing Peeroxide doesn't stop it: it keeps running as an icon in the
+  corner of the taskbar (maybe behind the ^ arrow). If you are sharing
+  your screen, you STILL ARE: Windows shows a message, and the icon has a
+  red dot. If you are watching someone, you keep hearing them.
+- Click the icon to open Peeroxide again. Right-click it to stop sharing,
+  see how many people are watching, mute apps, change the volume, stop
+  watching, or Quit.
+- To make the X button quit instead: Settings -> untick "Keep running in
+  the tray when closed".
+
+
 SAVED
 -----
 - Everyone you watch is saved automatically.

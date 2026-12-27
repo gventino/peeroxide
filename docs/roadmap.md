@@ -43,6 +43,7 @@ These pass automated tests, but nobody has clicked through them yet:
 - Self-update (built for 0.5): Skip; a read-only folder showing the download link; two profiles starting at once; and a real update through GitHub, which needs a release after the first one that contains the updater. Checked on one PC with a throwaway key and a local server: installing, restarting with "Updated to …", no update loop, a tampered package rejected, and opening quickly with no server.
 - H.265 (0.6.0): between two PCs on a LAN at 1080p60; the Internet / VPN preset (24 fps) over Radmin VPN; NVIDIA and Intel graphics; and a PC without a hardware H.265 encoder falling back to H.264 by itself. Checked so far: the AMD encoder (RX 6600) with the viewer on the same PC, and the fallback forced with `--codec h264`.
 - Mini player (0.6.0): the resize grip and the mute button by hand; a second monitor; display scaling other than 100%; a viewer on another PC. Checked so far with two instances on one PC and synthetic input: showing on minimize, dragging, double-click back, the remembered position, stop, and closing when the stream ends.
+- The tray (next release): how the notifications and the red dot look (the development PC has notifications turned off), restarting Explorer, Windows 10, and a second monitor with another scale. Checked so far with two instances on one PC and synthetic input; see the README's checklist.
 - Muting apps (0.6.0): Discord or TeamSpeak muted in a real call, with the friends in the call watching; the mixed sound over time (hours) and with many apps playing. Checked so far: the audio probe with two tones from two processes (each muted alone, both, and unmuted live), and the checklist in the app with a viewer on the same PC.
 - Audio on Windows 10 (only tested on Windows 11). Per-app capture is expected to work from 2004 (build 19041); Microsoft only documents it from build 20348.
 - Audio, item by item: the test tone matching the flashing square; volume and mute; sharing a browser window (only its sound); sharing a monitor while also watching someone (no feedback); a session over Radmin VPN. Checked so far: audio between two PCs on a LAN (by hand, before the 0.4.0 release), the whole pipeline on one machine (A/V offset about +55–64 ms, no underruns), the "not sharing audio" notice, and system loopback capture.
@@ -76,6 +77,10 @@ Goal: a solid Windows build that is pleasant to watch, and that keeps itself up 
 - **Pop-out window**: watch the stream in its own window while the controls stay in the main one. The mini player covers the minimized case; this would be a normal, decorated window next to a visible main one.
 - **Toggle the stats overlay**, off by default for normal users · built in 0.6.2 (Settings → Show debug figures).
 - Show the broadcaster's name and ID on the video while watching.
+
+## Next release
+
+- **The tray (FR-22 to FR-24, UC-12, UC-13) · built.** On Windows, closing the window keeps Peeroxide in the tray: a broadcast goes on, and a watched stream goes on as sound only. The icon's menu stops either, shows the number of viewers, mutes apps and changes the volume. Starting Peeroxide again opens the running copy. It can be turned off in Settings.
 
 ## 0.6 — H.265, muting apps and the mini player · released
 
